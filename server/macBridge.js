@@ -78,6 +78,21 @@ export async function isCliclickAvailable() {
 }
 
 /**
+ * Abre una aplicación en macOS por su bundle identifier.
+ */
+export async function abrirAppPorBundle(bundleId) {
+  if (typeof bundleId !== 'string' || !/^[A-Za-z0-9.\-]+$/.test(bundleId)) {
+    return { ok: false, output: 'bundleId inválido.' };
+  }
+  try {
+    await execFileAsync('/usr/bin/open', ['-b', bundleId]);
+    return { ok: true, output: `Aplicación "${bundleId}" abierta correctamente.` };
+  } catch (error) {
+    return { ok: false, output: `Error al abrir bundle "${bundleId}": ${error.message}` };
+  }
+}
+
+/**
  * Abre una aplicación en macOS.
  */
 export async function abrirApp(nombre) {

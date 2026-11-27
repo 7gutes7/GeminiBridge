@@ -23,16 +23,16 @@ export function QuickActionsBar({ onAction, onOpenApps, disabled }) {
       id: 'antigravity',
       label: 'Antigravity',
       icon: Terminal,
-      tool: 'enfocar_app',
-      args: { nombre: 'Antigravity' },
+      tool: 'abrir_app_bundle',
+      args: { bundleId: 'com.google.antigravity-ide' },
       color: 'text-purple-400'
     },
     {
       id: 'finder',
       label: 'Finder',
       icon: Folder,
-      tool: 'enfocar_app',
-      args: { nombre: 'Finder' },
+      tool: 'abrir_app_bundle',
+      args: { bundleId: 'com.apple.finder' },
       color: 'text-amber-400'
     },
     {

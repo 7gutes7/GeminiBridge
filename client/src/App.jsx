@@ -31,9 +31,9 @@ export default function App() {
   const [inputText, setInputText] = useState('');
   const [isAppsOpen, setIsAppsOpen] = useState(false);
 
-  const handleSelectApp = async (appName) => {
+  const handleSelectApp = async (app) => {
     setIsAppsOpen(false);
-    await executeAction('abrir_app', { nombre: appName });
+    await executeAction('abrir_app_bundle', { bundleId: app.bundleId });
     // Refrescar automáticamente la pantalla tras 1 segundo
     setTimeout(() => {
       takeInstantScreenshot();

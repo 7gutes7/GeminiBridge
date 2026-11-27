@@ -71,6 +71,14 @@ code, kbd, samp, pre, .font-mono {
   -webkit-tap-highlight-color: transparent;
 }
 
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 @keyframes fadeIn {
   from { opacity: 0; }
   to { opacity: 1; }

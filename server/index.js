@@ -13,6 +13,7 @@ import {
   authConfigHandler
 } from './auth.js';
 import * as macBridge from './macBridge.js';
+import * as appsCatalog from './appsCatalog.js';
 import * as yabaiBridge from './yabaiBridge.js';
 import * as geminiAgent from './geminiAgent.js';
 import * as monitorLoop from './monitorLoop.js';
@@ -122,11 +123,11 @@ app.post('/api/monitor/run-now', async (req, res) => {
 
 /**
  * GET /api/apps
- * Devuelve la lista de aplicaciones instaladas en macOS.
+ * Devuelve el catálogo de aplicaciones instaladas en macOS con bundleId y estado en ejecución.
  */
 app.get('/api/apps', async (req, res) => {
   try {
-    const apps = await macBridge.listarApps();
+    const apps = await appsCatalog.getCatalog();
     res.json({ apps });
   } catch (error) {
     console.error('Error en /api/apps:', error);
@@ -134,6 +135,31 @@ app.get('/api/apps', async (req, res) => {
       error: 'Error al listar aplicaciones',
       details: error.message
     });
+  }
+});
+
+/**
+ * GET /api/apps/icon/:bundleId
+ * Devuelve el icono PNG (64px) de una aplicación cacheado en disco.
+ */
+app.get('/api/apps/icon/:bundleId', async (req, res) => {
+  const { bundleId } = req.params;
+  if (!/^[A-Za-z0-9.\-]+$/.test(bundleId)) {
+    return res.status(400).json({ error: 'bundleId inválido.' });
+  }
+
+  try {
+    const iconPath = await appsCatalog.getIcon(bundleId);
+    if (!iconPath) {
+      return res.status(404).json({ error: 'Icono no encontrado.' });
+    }
+
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    res.setHeader('Content-Type', 'image/png');
+    res.sendFile(iconPath);
+  } catch (error) {
+    console.error('Error en /api/apps/icon:', error);
+    res.status(500).json({ error: 'Error al obtener icono' });
   }
 });
 

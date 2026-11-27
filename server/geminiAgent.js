@@ -311,6 +311,8 @@ export async function executeToolCall(toolName, args = {}) {
       return await macBridge.leerLogsRecientes(args.lineas);
     case 'abrir_app':
       return await macBridge.abrirApp(args.nombre);
+    case 'abrir_app_bundle':
+      return await macBridge.abrirAppPorBundle(args.bundleId);
     case 'enfocar_app':
       return await macBridge.enfocarApp(args.nombre);
     case 'cerrar_app':
