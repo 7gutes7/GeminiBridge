@@ -1,6 +1,6 @@
 // client/src/components/QuickActionsBar.jsx
 import React from 'react';
-import { Camera, LayoutGrid, Terminal, Folder, CornerDownLeft, XCircle, Save, Lock } from 'lucide-react';
+import { Camera, LayoutGrid, Terminal, Folder, CornerDownLeft, XCircle, Save, Lock, FileText } from 'lucide-react';
 
 export function QuickActionsBar({ onAction, onOpenApps, disabled }) {
   const actions = [
@@ -26,6 +26,15 @@ export function QuickActionsBar({ onAction, onOpenApps, disabled }) {
       tool: 'abrir_app_bundle',
       args: { bundleId: 'com.google.antigravity-ide' },
       color: 'text-purple-400'
+    },
+    {
+      id: 'read-antigravity',
+      label: 'Leer Antigravity',
+      ariaLabel: 'Leer respuesta de Antigravity',
+      icon: FileText,
+      tool: 'leer_respuesta_antigravity',
+      args: {},
+      color: 'text-violet-400'
     },
     {
       id: 'finder',
@@ -86,6 +95,7 @@ export function QuickActionsBar({ onAction, onOpenApps, disabled }) {
                 }
               }}
               disabled={disabled}
+              aria-label={act.ariaLabel || act.label}
               className="glass-pill flex items-center gap-1.5 px-3 py-2.5 min-h-[44px] rounded-xl text-xs font-medium text-neutral-200 active:scale-95 disabled:opacity-40 transition-all shadow-sm"
             >
               <IconComponent className={`w-3.5 h-3.5 ${act.color}`} />

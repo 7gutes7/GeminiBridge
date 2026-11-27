@@ -126,4 +126,16 @@ describe('server/policy.js', () => {
     );
     assert.equal(res.decision, 'allow');
   });
+
+  it('permite leer_respuesta_antigravity como herramienta de solo lectura (allow)', () => {
+    const res = evaluate(
+      {
+        tool: 'leer_respuesta_antigravity',
+        args: {},
+        context: { frontBundleId: 'com.apple.Safari' }
+      },
+      policy
+    );
+    assert.equal(res.decision, 'allow');
+  });
 });

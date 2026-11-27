@@ -6,7 +6,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { getFocusedWindow } from './yabaiBridge.js';
-import { getElementById } from './perception.js';
+import { getElementById, snapshot } from './perception.js';
 
 const execFileAsync = promisify(execFile);
 const __filename = fileURLToPath(import.meta.url);
@@ -650,49 +650,135 @@ export async function leerLogsRecientes(lineas = 30) {
   }
 }
 
+function extractAntigravityChatText(snap) {
+  const elements = Array.isArray(snap?.elements) ? snap.elements : [];
+  const textEls = elements.filter((el) => {
+    if (el.role !== 'AXStaticText' && el.role !== 'AXTextArea') return false;
+    const content = String(el.value || el.title || '').trim();
+    return content.length > 0;
+  });
+
+  const rightPanelEls = textEls.filter((el) => Number(el.frameNorm?.x) >= 500);
+  const chosen = rightPanelEls.length > 0 ? rightPanelEls : textEls;
+
+  return chosen
+    .map((el) => String(el.value || el.title || '').trim())
+    .filter(Boolean)
+    .join('\n');
+}
+
 /**
- * Automatiza el envío de un prompt a Antigravity IDE y toma captura de confirmación.
+ * Automatiza el envío de un prompt a Antigravity IDE con verificación de foco AX y espera por estabilidad.
  */
-export async function enviarPromptAntigravity(prompt, esperarSegundos = 2) {
+export async function enviarPromptAntigravity(prompt, esperarSegundos = 20) {
   try {
-    // 1. Enfocar Antigravity (o Antigravity IDE)
-    let focusRes = await enfocarApp('Antigravity');
-    if (!focusRes.ok) {
-      focusRes = await enfocarApp('Antigravity IDE');
-    }
+    // 1. Enfocar Antigravity por bundleId y esperar 600ms
+    await abrirAppPorBundle('com.google.antigravity-ide');
+    await new Promise((r) => setTimeout(r, 600));
 
-    // 2. Esperar 500ms
-    await new Promise((r) => setTimeout(r, 500));
-
-    // 3. Atajo para enfocar chat
+    // 2. Pulsar Cmd + ANTIGRAVITY_CHAT_SHORTCUT y esperar 400ms
     const shortcutKey = process.env.ANTIGRAVITY_CHAT_SHORTCUT || 'l';
     await atajoTeclado(shortcutKey, ['command']);
+    await new Promise((r) => setTimeout(r, 400));
 
-    // 4. Esperar 300ms
-    await new Promise((r) => setTimeout(r, 300));
+    // 3. Verificar mediante AX que Antigravity esté al frente con foco en AXTextArea o AXTextField
+    let snap = null;
+    try {
+      snap = await snapshot();
+    } catch {
+      snap = null;
+    }
 
-    // 5. Escribir prompt y presionar Enter
+    const hasChatFocus =
+      snap?.app?.bundleId === 'com.google.antigravity-ide' &&
+      (snap.elements || []).some(
+        (el) => el.focused === true && (el.role === 'AXTextArea' || el.role === 'AXTextField')
+      );
+
+    if (!hasChatFocus) {
+      const cap = await tomarCaptura({ cropToActiveWindow: true, maxWidth: 1024, quality: 75 });
+      return {
+        ok: false,
+        output: 'No pude enfocar el chat de Antigravity. Abre el panel de chat y reintenta.',
+        image: cap.image,
+        filePath: cap.filePath,
+        width: cap.width,
+        height: cap.height
+      };
+    }
+
+    // 4. Escribir prompt y presionar Enter
     const writeRes = await escribirTexto(prompt, true);
     if (!writeRes.ok) {
       return writeRes;
     }
 
-    // 6. Esperar el tiempo indicado para que la UI reaccione
-    const waitMs = Math.max(1, Number(esperarSegundos) || 2) * 1000;
-    await new Promise((r) => setTimeout(r, waitMs));
+    // 5. Esperar estabilidad: cada 1500ms comparar texto del panel hasta dos snapshots iguales o timeout
+    const maxWaitMs = Math.max(2, Number(esperarSegundos) || 20) * 1000;
+    const deadline = Date.now() + maxWaitMs;
+    let prevText = null;
+    let cycles = 0;
 
-    // 7. Tomar captura automática
-    const cap = await tomarCaptura();
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 1500));
+      cycles++;
+      let curText = '';
+      try {
+        const curSnap = await snapshot();
+        curText = extractAntigravityChatText(curSnap);
+      } catch {
+        curText = '';
+      }
+      if (cycles >= 2 && curText === prevText) {
+        break;
+      }
+      prevText = curText;
+    }
+
+    // 6. Tomar captura final optimizada
+    const cap = await tomarCaptura({ cropToActiveWindow: true, maxWidth: 1024, quality: 75 });
 
     return {
       ok: true,
-      output: `Prompt enviado a Antigravity: "${prompt.slice(0, 100)}${prompt.length > 100 ? '...' : ''}"`,
+      output: 'Prompt enviado a Antigravity.',
       image: cap.image,
+      filePath: cap.filePath,
       width: cap.width,
       height: cap.height
     };
   } catch (error) {
     return { ok: false, output: `Error al enviar prompt a Antigravity: ${error.message}` };
+  }
+}
+
+/**
+ * Lee los últimos 1500 caracteres del panel de chat de Antigravity IDE usando el árbol AX.
+ */
+export async function leerRespuestaAntigravity() {
+  try {
+    let snap = null;
+    try {
+      snap = await snapshot();
+    } catch {
+      snap = null;
+    }
+
+    if (snap?.app?.bundleId !== 'com.google.antigravity-ide') {
+      await abrirAppPorBundle('com.google.antigravity-ide');
+      await new Promise((r) => setTimeout(r, 350));
+      snap = await snapshot();
+    }
+
+    const texto = extractAntigravityChatText(snap);
+    return {
+      ok: true,
+      output: texto.slice(-1500) || '(No se detectó texto en el panel de chat de Antigravity)'
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      output: `Error al leer respuesta de Antigravity: ${error.message}`
+    };
   }
 }
 

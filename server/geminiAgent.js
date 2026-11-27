@@ -248,7 +248,7 @@ export const functionDeclarations = [
   },
   {
     name: 'enviar_prompt_antigravity',
-    description: 'Automatiza el envío de un prompt al chat de Antigravity IDE (enfoca la app, abre chat, escribe y toma captura).',
+    description: 'Envía un prompt al chat de Antigravity IDE verificando el foco AX en el campo de chat, espera estabilidad en la respuesta y toma captura final.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -258,10 +258,18 @@ export const functionDeclarations = [
         },
         esperar_segundos: {
           type: Type.NUMBER,
-          description: 'Segundos de espera tras enviar el prompt antes de tomar la captura (por defecto 2).'
+          description: 'Segundos máximos de espera por estabilidad tras enviar el prompt (por defecto 20).'
         }
       },
       required: ['prompt']
+    }
+  },
+  {
+    name: 'leer_respuesta_antigravity',
+    description: 'Lee los últimos 1500 caracteres del panel de chat de Antigravity IDE usando el árbol AX.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {}
     }
   },
   {
@@ -412,6 +420,8 @@ export async function executeToolCall(toolName, args = {}) {
       });
     case 'enviar_prompt_antigravity':
       return await macBridge.enviarPromptAntigravity(args.prompt, args.esperar_segundos);
+    case 'leer_respuesta_antigravity':
+      return await macBridge.leerRespuestaAntigravity();
     case 'ejecutar_comando_shell':
       return await macBridge.ejecutarComandoProyecto(args.comando, args.subcarpeta);
     default:

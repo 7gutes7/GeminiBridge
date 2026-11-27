@@ -13,6 +13,7 @@ const READ_ONLY_TOOLS = new Set([
   'consultar_ventanas_yabai',
   'ver_pantalla_ax',
   'leer_logs_recientes',
+  'leer_respuesta_antigravity',
   'tomar_captura',
   'zoom'
 ]);
