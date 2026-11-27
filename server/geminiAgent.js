@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as macBridge from './macBridge.js';
 import * as yabaiBridge from './yabaiBridge.js';
+import * as perception from './perception.js';
 import { compareScreenshot } from './screenDiff.js';
 import { isSensitiveAction, createPendingAction } from './pendingActions.js';
 import { trimHistory, stripInlineData, assertValid } from './history.js';
@@ -71,6 +72,92 @@ const functionDeclarations = [
           description: 'Número de líneas recientes a leer (por defecto 30, máximo 100).'
         }
       }
+    }
+  },
+  {
+    name: 'ver_pantalla_ax',
+    description: 'Obtiene en texto el árbol de accesibilidad resumido de la ventana al frente (app, ventanas y hasta 150 elementos con id e1..eN, rol, título, valor y frameNorm 0-1000). Úsalo junto con consultar_ventanas_yabai antes de tomar captura.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {}
+    }
+  },
+  {
+    name: 'ax_pulsar',
+    description: 'Pulsa un elemento interactivo de macOS por su ID corto (ej. "e1") obtenido con ver_pantalla_ax. Prefiere esto sobre clic_en_coordenadas.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        id: {
+          type: Type.STRING,
+          description: 'Identificador del elemento AX (ej. "e3").'
+        }
+      },
+      required: ['id']
+    }
+  },
+  {
+    name: 'ax_escribir',
+    description: 'Escribe un valor directamente en un campo de texto AX por su ID (ej. "e2"). Rechaza campos de contraseña.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        id: {
+          type: Type.STRING,
+          description: 'Identificador del campo AX (ej. "e2").'
+        },
+        texto: {
+          type: Type.STRING,
+          description: 'Texto a asignar al campo.'
+        }
+      },
+      required: ['id', 'texto']
+    }
+  },
+  {
+    name: 'zoom',
+    description: 'Recorta una región normalizada (0-1000) de la última captura de pantalla para inspeccionarla con detalle sin guardar la imagen en el historial.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        x0: { type: Type.NUMBER, description: 'Borde izquierdo (0-1000).' },
+        y0: { type: Type.NUMBER, description: 'Borde superior (0-1000).' },
+        x1: { type: Type.NUMBER, description: 'Borde derecho (0-1000).' },
+        y1: { type: Type.NUMBER, description: 'Borde inferior (0-1000).' }
+      },
+      required: ['x0', 'y0', 'x1', 'y1']
+    }
+  },
+  {
+    name: 'abrir_app_bundle',
+    description: 'Abre o activa una aplicación de macOS usando su bundle identifier exacto (ej. "com.apple.finder", "com.apple.Terminal").',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        bundleId: {
+          type: Type.STRING,
+          description: 'Bundle identifier de macOS.'
+        }
+      },
+      required: ['bundleId']
+    }
+  },
+  {
+    name: 'desplazar',
+    description: 'Desplaza la vista activa en una dirección.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        direccion: {
+          type: Type.STRING,
+          description: 'Dirección: "up", "down", "left" o "right".'
+        },
+        cantidad: {
+          type: Type.NUMBER,
+          description: 'Número de pasos de desplazamiento (por defecto 3).'
+        }
+      },
+      required: ['direccion']
     }
   },
   {
@@ -249,11 +336,12 @@ El usuario se comunica contigo desde una interfaz web móvil (smartphone).
 
 Tus directrices principales:
 1. TEXTO PRIMERO (Ahorro de tokens):
-   - Antes de pedir cualquier captura de pantalla, usa 'consultar_ventanas_yabai' o 'leer_logs_recientes' para saber qué apps/ventanas están abiertas y cuál tiene el foco.
-   - Usa 'tomar_captura' ÚNICAMENTE cuando necesites ver contenido visual o coordenadas de botones que no están en el texto.
+   - Antes de pedir cualquier captura de pantalla, usa 'consultar_ventanas_yabai', 'ver_pantalla_ax' o 'leer_logs_recientes' para conocer la ventana activa y sus controles en texto.
+   - Prefiere 'ax_pulsar' y 'ax_escribir' usando los IDs de 'ver_pantalla_ax' sobre 'clic_en_coordenadas'.
+   - Usa 'tomar_captura' ÚNICAMENTE cuando el árbol AX sea pobre o necesites verificar contenido visual, y 'zoom' para acercar una región específica.
    - Si solo necesitas inspeccionar la ventana enfocada, pasa 'recortar_ventana_activa: true' en 'tomar_captura'.
 2. VISIÓN STATELESS (Sin acumulación de imágenes):
-   - Las capturas de pantalla NO se guardan en el historial de conversación; se descartan al terminar el paso.
+   - Las capturas de pantalla y recortes de zoom NO se guardan en el historial de conversación; se descartan al terminar el paso.
    - Cada vez que analices una imagen, resume lo relevante en MÁXIMO 3 líneas claras.
    - Para hacer clic sobre elementos visuales de pantalla completa, usa coordenadas normalizadas 'xNorm' y 'yNorm' de 0 a 1000 en 'clic_en_coordenadas'.
 3. Sé conciso y claro en tus respuestas, optimizadas para lectura en smartphones.
@@ -305,6 +393,22 @@ export async function executeToolCall(toolName, args = {}) {
         source: res.source
       };
     }
+    case 'ver_pantalla_ax': {
+      const snap = await perception.snapshot();
+      return {
+        ok: true,
+        output: JSON.stringify(snap),
+        snapshot: snap
+      };
+    }
+    case 'ax_pulsar':
+      return await macBridge.axPress(args.id);
+    case 'ax_escribir':
+      return await macBridge.axSetValue(args.id, args.texto);
+    case 'zoom':
+      return await perception.zoom(args);
+    case 'desplazar':
+      return await macBridge.desplazar(args.direccion, args.cantidad);
     case 'enfocar_ventana_yabai':
       return await yabaiBridge.focusWindow(args.window_id);
     case 'leer_logs_recientes':
@@ -513,6 +617,14 @@ async function runAgentLoop(ai, modelName, session, sessionId, initialEphemeralP
         } catch (readErr) {
           console.error('Error al procesar captura de pantalla para visión:', readErr);
         }
+      } else if (toolName === 'zoom' && result.ok && result.base64) {
+        // Imagen de zoom es 100% efímera para el siguiente paso; nunca se persiste en session.history
+        nextStepVisionParts.push({
+          inlineData: {
+            mimeType: 'image/jpeg',
+            data: result.base64
+          }
+        });
       }
 
       if (result.image) {

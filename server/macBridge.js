@@ -6,6 +6,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { getFocusedWindow } from './yabaiBridge.js';
+import { getElementById } from './perception.js';
 
 const execFileAsync = promisify(execFile);
 const __filename = fileURLToPath(import.meta.url);
@@ -265,6 +266,134 @@ export async function atajoTeclado(tecla, modificadores = []) {
     return { ok: true, output: `Atajo ejecutado: ${tecla} [${modificadores.join('+')}]` };
   } catch (error) {
     return { ok: false, output: `Error en atajo de teclado: ${error.message}` };
+  }
+}
+
+/**
+ * Ejecuta AXPress sobre un elemento del último snapshot de percepción.
+ */
+export async function axPress(id) {
+  const entry = getElementById(id);
+  if (!entry || !Array.isArray(entry.path) || entry.path.length === 0) {
+    return { ok: false, output: `Elemento "${id}" no encontrado. Ejecuta ver_pantalla_ax primero.` };
+  }
+
+  const jxaScript = `
+function run(argv) {
+  var path = JSON.parse(argv[0]);
+  var se = Application("System Events");
+  var procs = se.processes.whose({ frontmost: true });
+  if (!procs || procs.length === 0) throw new Error("No hay proceso al frente");
+  var node = procs[0].windows[path[0]];
+  for (var i = 1; i < path.length; i++) {
+    node = node.uiElements[path[i]];
+  }
+  try {
+    node.actions.byName("AXPress").perform();
+  } catch (e) {
+    node.click();
+  }
+  return "OK";
+}
+`;
+
+  try {
+    await execFileAsync('/usr/bin/osascript', ['-l', 'JavaScript', '-e', jxaScript, JSON.stringify(entry.path)], {
+      timeout: 4000
+    });
+    return { ok: true, output: `Acción AXPress ejecutada sobre elemento "${id}".` };
+  } catch (error) {
+    return { ok: false, output: `Error en axPress("${id}"): ${error.message}` };
+  }
+}
+
+/**
+ * Establece el valor de un campo editable AX del último snapshot.
+ * Rechaza siempre campos de contraseña (secure_field / AXSecureTextField).
+ */
+export async function axSetValue(id, texto) {
+  const entry = getElementById(id);
+  if (!entry || !Array.isArray(entry.path) || entry.path.length === 0) {
+    return { ok: false, output: `Elemento "${id}" no encontrado. Ejecuta ver_pantalla_ax primero.` };
+  }
+
+  if (entry.role === 'secure_field' || entry.role === 'AXSecureTextField') {
+    return { ok: false, output: 'Campo de contraseña: acción prohibida' };
+  }
+
+  const jxaScript = `
+function run(argv) {
+  var path = JSON.parse(argv[0]);
+  var value = String(argv[1] || "");
+  var se = Application("System Events");
+  var procs = se.processes.whose({ frontmost: true });
+  if (!procs || procs.length === 0) throw new Error("No hay proceso al frente");
+  var node = procs[0].windows[path[0]];
+  for (var i = 1; i < path.length; i++) {
+    node = node.uiElements[path[i]];
+  }
+  if (String(node.role()) === "AXSecureTextField") {
+    return "SECURE_FORBIDDEN";
+  }
+  try {
+    node.focused = true;
+  } catch (e) {}
+  node.value = value;
+  return "OK";
+}
+`;
+
+  try {
+    const { stdout } = await execFileAsync(
+      '/usr/bin/osascript',
+      ['-l', 'JavaScript', '-e', jxaScript, JSON.stringify(entry.path), String(texto ?? '')],
+      { timeout: 4000 }
+    );
+    if (stdout.trim() === 'SECURE_FORBIDDEN') {
+      return { ok: false, output: 'Campo de contraseña: acción prohibida' };
+    }
+    return { ok: true, output: `Valor asignado en elemento "${id}" (${String(texto ?? '').length} caracteres).` };
+  } catch (error) {
+    return { ok: false, output: `Error en axSetValue("${id}"): ${error.message}` };
+  }
+}
+
+/**
+ * Desplaza la vista activa en una dirección usando osascript (PageUp/PageDown/flechas).
+ */
+export async function desplazar(direccion, cantidad = 3) {
+  const keyMap = {
+    up: 116, // Page Up
+    down: 121, // Page Down
+    left: 123, // Flecha izquierda
+    right: 124 // Flecha derecha
+  };
+
+  const dir = String(direccion || '').toLowerCase();
+  const keyCode = keyMap[dir];
+  if (!keyCode) {
+    return { ok: false, output: 'Dirección inválida. Usa "up", "down", "left" o "right".' };
+  }
+
+  const steps = Math.max(1, Math.min(20, Math.round(Number(cantidad) || 3)));
+  const appleScript = `on run argv
+  set kc to (item 1 of argv) as integer
+  set n to (item 2 of argv) as integer
+  tell application "System Events"
+    repeat n times
+      key code kc
+      delay 0.05
+    end repeat
+  end tell
+end run`;
+
+  try {
+    await execFileAsync('/usr/bin/osascript', ['-e', appleScript, String(keyCode), String(steps)], {
+      timeout: 5000
+    });
+    return { ok: true, output: `Desplazamiento "${dir}" ejecutado (${steps} veces).` };
+  } catch (error) {
+    return { ok: false, output: `Error al desplazar (${dir}): ${error.message}` };
   }
 }
 
