@@ -6,39 +6,14 @@ import { fileURLToPath } from 'node:url';
 import * as macBridge from './macBridge.js';
 import * as yabaiBridge from './yabaiBridge.js';
 import * as perception from './perception.js';
-import { compareScreenshot } from './screenDiff.js';
-import { isSensitiveAction, createPendingAction } from './pendingActions.js';
-import { trimHistory, stripInlineData, assertValid } from './history.js';
+import * as orchestrator from './agent/orchestrator.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const tmpDir = path.join(__dirname, 'tmp');
 
-// Estado por sesión: sessionId -> { history: [], busy: false, pendingTurn: null }
-const sessions = new Map();
-// Lock/mutex global para evitar ejecuciones simultáneas de dos sesiones sobre la misma Mac
-let agentBusy = false;
-
-function getSession(sessionId) {
-  if (!sessionId || typeof sessionId !== 'string') {
-    throw new Error('sessionId inválido.');
-  }
-  let session = sessions.get(sessionId);
-  if (!session) {
-    session = { history: [], busy: false, pendingTurn: null };
-    sessions.set(sessionId, session);
-  }
-  return session;
-}
-
-function createBusyError() {
-  const err = new Error('El agente está ocupado con otra instrucción.');
-  err.code = 'BUSY';
-  return err;
-}
-
 // Declaraciones de herramientas para la API de Gemini
-const functionDeclarations = [
+export const functionDeclarations = [
   {
     name: 'consultar_ventanas_yabai',
     description: 'Consulta en texto las ventanas abiertas y la ventana enfocada del espacio actual vía Yabai (o AppleScript como respaldo). Úsala SIEMPRE antes de tomar una captura.',
@@ -352,7 +327,7 @@ Tus directrices principales:
 /**
  * Reintento automático ante errores 503 (UNAVAILABLE) de Gemini.
  */
-async function generateContentWithRetry(ai, params, maxRetries = 2, delayMs = 2000) {
+export async function generateContentWithRetry(ai, params, maxRetries = 2, delayMs = 2000) {
   let attempt = 0;
   while (true) {
     try {
@@ -492,346 +467,29 @@ export async function analyzeScreenStateless(promptText, base64Image, windowsTex
 }
 
 /**
- * Ejecuta el bucle agéntico multi-paso manteniendo la visión stateless (sin acumular imágenes).
- */
-async function runAgentLoop(ai, modelName, session, sessionId, initialEphemeralParts = null) {
-  const toolLogs = [];
-  let latestImage = null;
-  let latestScreenSize = null;
-  let pendingConfirmation = null;
-  let finalReply = '';
-  let ephemeralVisionParts = initialEphemeralParts;
-
-  const maxSteps = 8;
-  let currentStep = 0;
-
-  while (currentStep < maxSteps) {
-    currentStep++;
-
-    // Historial persistente siempre limpio de imágenes, recortado por turnos completos y validado
-    session.history = stripInlineData(trimHistory(session.history, 8));
-    assertValid(session.history);
-
-    // Construir contents para esta llamada: historial textual + imagen efímera solo si aplica
-    const requestContents = ephemeralVisionParts
-      ? [
-          ...session.history.slice(0, -1),
-          {
-            role: 'user',
-            parts: [...(session.history[session.history.length - 1]?.parts || []), ...ephemeralVisionParts]
-          }
-        ]
-      : session.history;
-
-    // Descartar referencia a la imagen efímera inmediatamente después de preparar el request
-    ephemeralVisionParts = null;
-
-    const response = await generateContentWithRetry(ai, {
-      model: modelName,
-      contents: requestContents,
-      config: {
-        systemInstruction: SYSTEM_INSTRUCTION,
-        tools: [{ functionDeclarations }]
-      }
-    });
-
-    const candidate = response.candidates?.[0];
-    const modelParts = candidate?.content?.parts || [];
-    const functionCalls = response.functionCalls || [];
-
-    if (!functionCalls || functionCalls.length === 0) {
-      finalReply = response.text || '(Acción completada)';
-      session.history.push({
-        role: 'model',
-        parts: modelParts
-      });
-      break;
-    }
-
-    session.history.push({
-      role: 'model',
-      parts: modelParts
-    });
-
-    const functionResponseParts = [];
-    const nextStepVisionParts = [];
-
-    for (let i = 0; i < functionCalls.length; i++) {
-      const call = functionCalls[i];
-      const toolName = call.name;
-      const toolArgs = call.args || {};
-
-      // Si requiere confirmación de dos pasos, guardar el estado del turno para reanudarlo después
-      if (isSensitiveAction(toolName)) {
-        const action = createPendingAction({
-          tool: toolName,
-          args: toolArgs,
-          summary: `Confirmación requerida para ejecutar "${toolName}"`,
-          details: JSON.stringify(toolArgs, null, 2),
-          origin: 'chat',
-          sessionId
-        });
-
-        session.pendingTurn = {
-          actionId: action.actionId,
-          call,
-          responsesSoFar: functionResponseParts,
-          remainingCalls: functionCalls.slice(i + 1)
-        };
-
-        pendingConfirmation = action;
-        toolLogs.push({
-          tool: toolName,
-          args: toolArgs,
-          status: 'pending_confirmation',
-          summary: `Pausado esperando aprobación: ${toolName}`
-        });
-
-        finalReply = `⚠️ La acción **${toolName}** requiere tu confirmación en el dispositivo para ejecutarse por seguridad.`;
-        break;
-      }
-
-      const result = await executeToolCall(toolName, toolArgs);
-
-      let skippedByDiff = false;
-      let diffInfo = null;
-
-      if (toolName === 'tomar_captura' && result.ok) {
-        try {
-          const screenFile = result.filePath || path.join(tmpDir, 'screen.jpg');
-          if (fs.existsSync(screenFile)) {
-            diffInfo = await compareScreenshot(screenFile, { thresholdPercent: 2.0 });
-
-            if (!diffInfo.changed && !toolArgs.forzar) {
-              skippedByDiff = true;
-            } else {
-              const buffer = await fs.promises.readFile(screenFile);
-              nextStepVisionParts.push({
-                inlineData: {
-                  mimeType: 'image/jpeg',
-                  data: buffer.toString('base64')
-                }
-              });
-            }
-          }
-        } catch (readErr) {
-          console.error('Error al procesar captura de pantalla para visión:', readErr);
-        }
-      } else if (toolName === 'zoom' && result.ok && result.base64) {
-        // Imagen de zoom es 100% efímera para el siguiente paso; nunca se persiste en session.history
-        nextStepVisionParts.push({
-          inlineData: {
-            mimeType: 'image/jpeg',
-            data: result.base64
-          }
-        });
-      }
-
-      if (result.image) {
-        latestImage = result.image;
-      }
-      if (result.width && result.height) {
-        latestScreenSize = { width: result.width, height: result.height };
-      }
-
-      toolLogs.push({
-        tool: toolName,
-        args: toolArgs,
-        status: result.ok ? 'success' : 'error',
-        output: skippedByDiff
-          ? `Captura omitida para ahorrar tokens (cambio visual ${diffInfo.diffPercent}% < 2%).`
-          : result.output,
-        image: result.image
-      });
-
-      functionResponseParts.push({
-        functionResponse: {
-          name: toolName,
-          response: {
-            ok: result.ok,
-            output: skippedByDiff
-              ? `Pantalla sin cambios significativos (${diffInfo.diffPercent}% < 2%). Imagen omitida para ahorrar tokens; usa forzar:true si necesitas verla igualmente.`
-              : result.output,
-            ...(result.width && result.height ? { width: result.width, height: result.height } : {}),
-            ...(result.cropped ? { cropped: true, croppedFrame: result.croppedFrame } : {})
-          }
-        }
-      });
-    }
-
-    if (pendingConfirmation) {
-      break;
-    }
-
-    // Guardar SOLO functionResponse textuales en el historial (la imagen va en nextStepVisionParts)
-    if (functionResponseParts.length > 0) {
-      session.history.push({
-        role: 'user',
-        parts: functionResponseParts
-      });
-      if (nextStepVisionParts.length > 0) {
-        ephemeralVisionParts = nextStepVisionParts;
-      }
-    } else {
-      break;
-    }
-  }
-
-  return {
-    reply: finalReply || 'Se alcanzó el límite de pasos sin terminar. Revisa el estado y dime cómo continuar.',
-    toolLogs,
-    image: latestImage,
-    screenSize: latestScreenSize,
-    pendingConfirmation
-  };
-}
-
-/**
- * Procesa un mensaje de usuario en el bucle agéntico multi-paso por sesión.
+ * Procesa un mensaje de usuario delegando al orquestador inteligente.
  */
 export async function chat(sessionId, userMessage) {
-  const session = getSession(sessionId);
-  if (agentBusy || session.busy) {
-    throw createBusyError();
-  }
-
-  agentBusy = true;
-  session.busy = true;
-
-  try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey || apiKey === 'tu_clave_de_google_ai_studio') {
-      return {
-        reply: '⚠️ GEMINI_API_KEY no está configurada en el archivo .env del servidor.',
-        toolLogs: []
-      };
-    }
-
-    // Si había una confirmación pendiente abandonada, limpiar su turno para evitar historial inválido
-    if (session.pendingTurn) {
-      const stale = session.pendingTurn;
-      session.pendingTurn = null;
-      const abortParts = [
-        ...stale.responsesSoFar,
-        {
-          functionResponse: {
-            name: stale.call.name,
-            response: { ok: false, output: 'Confirmación cancelada al enviar una nueva instrucción.' }
-          }
-        },
-        ...stale.remainingCalls.map((c) => ({
-          functionResponse: {
-            name: c.name,
-            response: { ok: false, output: 'No ejecutada por nueva instrucción.' }
-          }
-        }))
-      ];
-      session.history.push({ role: 'user', parts: abortParts });
-    }
-
-    const modelName = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
-    const ai = new GoogleGenAI({ apiKey });
-
-    session.history.push({
-      role: 'user',
-      parts: [{ text: userMessage }]
-    });
-
-    return await runAgentLoop(ai, modelName, session, sessionId);
-  } finally {
-    session.busy = false;
-    agentBusy = false;
-  }
+  return await orchestrator.run(sessionId, userMessage);
 }
 
 /**
- * Reanuda el bucle de Gemini tras aprobar o rechazar una acción sensible desde /api/confirm.
+ * Reanuda el orquestador tras aprobar o rechazar una acción sensible desde /api/confirm.
  */
 export async function resumeAfterConfirmation(sessionId, actionId, approved) {
-  const session = getSession(sessionId);
-  if (agentBusy || session.busy) {
-    throw createBusyError();
-  }
-
-  if (!session.pendingTurn || session.pendingTurn.actionId !== actionId) {
-    return null;
-  }
-
-  agentBusy = true;
-  session.busy = true;
-
-  try {
-    const state = session.pendingTurn;
-    session.pendingTurn = null;
-
-    let actionResult;
-    if (approved) {
-      try {
-        actionResult = await executeToolCall(state.call.name, state.call.args || {});
-      } catch (toolErr) {
-        actionResult = { ok: false, output: toolErr.message || 'Error al ejecutar la herramienta.' };
-      }
-    } else {
-      actionResult = { ok: false, output: `El usuario rechazó ejecutar "${state.call.name}".` };
-    }
-
-    const combinedParts = [
-      ...state.responsesSoFar,
-      {
-        functionResponse: {
-          name: state.call.name,
-          response: {
-            ok: actionResult.ok,
-            output: actionResult.output
-          }
-        }
-      },
-      ...state.remainingCalls.map((c) => ({
-        functionResponse: {
-          name: c.name,
-          response: {
-            ok: false,
-            output: 'No ejecutada automáticamente tras confirmación; evalúa si aún es necesaria.'
-          }
-        }
-      }))
-    ];
-
-    session.history.push({
-      role: 'user',
-      parts: combinedParts
-    });
-
-    const apiKey = process.env.GEMINI_API_KEY;
-    const modelName = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
-    const ai = new GoogleGenAI({ apiKey });
-
-    const loopResult = await runAgentLoop(ai, modelName, session, sessionId);
-    return {
-      ...loopResult,
-      ok: actionResult.ok,
-      tool: state.call.name,
-      output: actionResult.output
-    };
-  } finally {
-    session.busy = false;
-    agentBusy = false;
-  }
+  return await orchestrator.resumeAfterConfirmation(sessionId, actionId, approved);
 }
 
 /**
  * Limpia el historial de conversación y cualquier turno pendiente en memoria para la sesión.
  */
 export function resetHistory(sessionId) {
-  const session = getSession(sessionId);
-  session.history = [];
-  session.pendingTurn = null;
-  return { ok: true, message: 'Historial de chat reiniciado.' };
+  return orchestrator.resetHistory(sessionId);
 }
 
 /**
  * Obtiene el historial actual en memoria para la sesión.
  */
 export function getHistory(sessionId) {
-  return getSession(sessionId).history;
+  return orchestrator.getHistory(sessionId);
 }

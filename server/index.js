@@ -16,6 +16,7 @@ import * as macBridge from './macBridge.js';
 import * as appsCatalog from './appsCatalog.js';
 import * as yabaiBridge from './yabaiBridge.js';
 import * as geminiAgent from './geminiAgent.js';
+import * as orchestrator from './agent/orchestrator.js';
 import * as monitorLoop from './monitorLoop.js';
 import {
   isSensitiveAction,
@@ -164,8 +165,86 @@ app.get('/api/apps/icon/:bundleId', async (req, res) => {
 });
 
 /**
+ * POST /api/agent/run
+ * Ejecuta el orquestador inteligente enviando eventos en vivo vía Server-Sent Events (SSE).
+ */
+app.post('/api/agent/run', async (req, res) => {
+  const { message } = req.body || {};
+  if (!message || typeof message !== 'string') {
+    return res.status(400).json({ error: 'El campo "message" es obligatorio.' });
+  }
+
+  if (orchestrator.isBusy(req.sessionId)) {
+    return res.status(409).json({ error: 'El agente está ocupado con otra instrucción.' });
+  }
+
+  monitorLoop.notifyActivity();
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  let closed = false;
+  const pingInterval = setInterval(() => {
+    if (!closed && !res.writableEnded) {
+      res.write(': ping\n\n');
+    }
+  }, 15000);
+
+  req.on('close', () => {
+    if (!res.writableEnded) {
+      closed = true;
+      clearInterval(pingInterval);
+      orchestrator.requestStop(req.sessionId);
+    }
+  });
+
+  const emit = (event) => {
+    if (!closed && !res.writableEnded) {
+      res.write(`data: ${JSON.stringify(event)}\n\n`);
+    }
+  };
+
+  try {
+    await orchestrator.run(req.sessionId, message, emit);
+  } catch (error) {
+    if (error?.code === 'BUSY') {
+      emit({ type: 'error', text: 'El agente está ocupado con otra instrucción.' });
+    } else {
+      console.error('Error en /api/agent/run:', error);
+      emit({ type: 'error', text: error.message || 'Error interno en el orquestador.' });
+    }
+  } finally {
+    clearInterval(pingInterval);
+    if (!res.writableEnded) {
+      res.end();
+    }
+  }
+});
+
+/**
+ * POST /api/agent/stop
+ * Activa el Kill Switch de la sesión (o global si body.global === true).
+ */
+app.post('/api/agent/stop', (req, res) => {
+  const isGlobal = Boolean(req.body?.global);
+  orchestrator.requestStop(req.sessionId, { global: isGlobal });
+  res.json({ ok: true, global: isGlobal });
+});
+
+/**
+ * POST /api/agent/resume-global
+ * Desactiva el archivo STOP global (~/.mac-remote-ai/STOP).
+ */
+app.post('/api/agent/resume-global', (req, res) => {
+  res.json(orchestrator.resumeGlobalStop());
+});
+
+/**
  * POST /api/chat
- * Bucle agéntico multi-paso de Gemini (texto primero + visión stateless).
+ * Bucle agéntico multi-paso de Gemini (compatibilidad: invoca al orquestador y devuelve el resultado final).
  */
 app.post('/api/chat', async (req, res) => {
   try {

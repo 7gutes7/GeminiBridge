@@ -11,6 +11,7 @@ import {
   ArrowDown
 } from 'lucide-react';
 import { ScreenViewer } from './ScreenViewer.jsx';
+import { AgentSteps } from './AgentSteps.jsx';
 
 export function ChatFeed({
   messages,
@@ -185,6 +186,11 @@ function MessageBubble({ msg, screenSize, onTapClick, onRefreshScreenshot }) {
             onTapClick={onTapClick}
             onRefresh={onRefreshScreenshot}
           />
+        )}
+
+        {/* Pasos en vivo del orquestador (SSE) */}
+        {msg.steps && msg.steps.length > 0 && (
+          <AgentSteps steps={msg.steps} isRunning={Boolean(msg.streaming)} />
         )}
 
         {/* Tool Execution Pills colapsables */}

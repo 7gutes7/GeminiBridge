@@ -8,6 +8,7 @@ import { ChatFeed } from './components/ChatFeed.jsx';
 import { QuickActionsBar } from './components/QuickActionsBar.jsx';
 import { ConfirmModal } from './components/ConfirmModal.jsx';
 import { AppsDrawer } from './components/AppsDrawer.jsx';
+import { KillSwitch } from './components/KillSwitch.jsx';
 
 export default function App() {
   const {
@@ -25,6 +26,7 @@ export default function App() {
     logout,
     sendMessage,
     stopChat,
+    stopAgent,
     executeAction,
     confirmAction,
     clearChat,
@@ -140,6 +142,9 @@ export default function App() {
           )}
         </form>
       </div>
+
+      {/* Kill switch flotante mientras el agente corre */}
+      <KillSwitch visible={chatLoading} onStop={stopAgent} />
 
       {/* Modal de confirmación de 2 pasos para acciones sensibles */}
       <ConfirmModal

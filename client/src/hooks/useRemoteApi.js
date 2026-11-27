@@ -167,120 +167,223 @@ export function useRemoteApi() {
     }
   };
 
-  // Detener solicitud activa de chat en el cliente
-  const stopChat = useCallback(() => {
-    if (chatAbortRef.current) {
-      chatAbortRef.current.abort();
-      chatAbortRef.current = null;
-      setChatLoading(false);
-      pushToast({ type: 'info', text: 'Solicitud detenida.' });
-    }
-  }, [pushToast]);
+  // Detener agente mediante POST /api/agent/stop (normal o global)
+  const stopAgent = useCallback(
+    async (global = false) => {
+      try {
+        await apiFetch(
+          '/api/agent/stop',
+          {
+            method: 'POST',
+            headers: getHeaders(),
+            body: JSON.stringify({ global })
+          },
+          15000
+        );
+        pushToast({
+          type: 'info',
+          text: global ? 'Parada global activada.' : 'Deteniendo agente…'
+        });
+      } catch (err) {
+        if (chatAbortRef.current) {
+          chatAbortRef.current.abort();
+        }
+        pushToast({ type: 'error', text: `Error al detener agente: ${err.message}` });
+      }
+    },
+    [apiFetch, getHeaders, pushToast]
+  );
 
-  // Enviar mensaje a Gemini (/api/chat) con timeout de 120 s
+  const stopChat = useCallback(() => {
+    stopAgent(false);
+  }, [stopAgent]);
+
+  // Enviar mensaje al orquestador con SSE (/api/agent/run)
   const sendMessage = async (userText) => {
     if (!userText.trim() || chatLoading) return;
 
-    const userMsgId = Date.now().toString();
+    const now = Date.now();
     const newMsg = {
-      id: userMsgId,
+      id: now.toString(),
       role: 'user',
       text: userText,
+      timestamp: new Date()
+    };
+    const botMsgId = (now + 1).toString();
+    const initialBotMsg = {
+      id: botMsgId,
+      role: 'assistant',
+      text: '',
+      steps: [],
+      streaming: true,
+      toolLogs: [],
       timestamp: new Date()
     };
 
     const controller = new AbortController();
     chatAbortRef.current = controller;
 
-    setMessages((prev) => [...prev, newMsg]);
+    setMessages((prev) => [...prev, newMsg, initialBotMsg]);
     setChatLoading(true);
     setErrorMsg(null);
 
+    const updateBotMessage = (updater) => {
+      setMessages((prev) =>
+        prev.map((m) => (m.id === botMsgId ? updater(m) : m))
+      );
+    };
+
     try {
       const res = await apiFetch(
-        '/api/chat',
+        '/api/agent/run',
         {
           method: 'POST',
           headers: getHeaders(),
           body: JSON.stringify({ message: userText }),
           signal: controller.signal
         },
-        120000
+        185000
       );
 
       if (res.status === 401) {
         setIsAuthenticated(false);
+        setMessages((prev) => prev.filter((m) => m.id !== botMsgId));
         return;
       }
 
-      const data = await res.json().catch(() => ({}));
-
       if (res.status === 409) {
+        const data = await res.json().catch(() => ({}));
         const msg = data.error || 'El agente está ocupado con otra instrucción.';
         pushToast({ type: 'info', text: msg });
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: (Date.now() + 1).toString(),
-            role: 'assistant',
-            text: `⏳ ${msg}`,
-            isError: true,
-            timestamp: new Date()
-          }
-        ]);
+        updateBotMessage((m) => ({
+          ...m,
+          text: `⏳ ${msg}`,
+          isError: true,
+          streaming: false
+        }));
         return;
       }
 
       if (!res.ok) {
-        throw new Error(data.error || 'Error en el servidor');
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || `Error ${res.status} en el servidor`);
       }
 
-      if (data.image) {
-        setLatestScreenshotUrl(data.image);
-      }
-      if (data.screenSize) {
-        setScreenSize(data.screenSize);
-      }
-      if (data.pendingConfirmation) {
-        setPendingConfirmation(data.pendingConfirmation);
+      if (!res.body) {
+        throw new Error('La respuesta no soporta streaming SSE.');
       }
 
-      const botMsg = {
-        id: (Date.now() + 1).toString(),
-        role: 'assistant',
-        text: data.reply,
-        toolLogs: data.toolLogs || [],
-        image: data.image,
-        screenSize: data.screenSize,
-        timestamp: new Date()
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      const handleSseEvent = (evt) => {
+        if (!evt || typeof evt !== 'object') return;
+
+        if (evt.type === 'screenshot' && evt.image) {
+          setLatestScreenshotUrl(evt.image);
+        }
+        if (evt.type === 'confirm' && evt.pendingConfirmation) {
+          setPendingConfirmation(evt.pendingConfirmation);
+        }
+
+        if (evt.type === 'final') {
+          if (evt.image) setLatestScreenshotUrl(evt.image);
+          if (evt.screenSize) setScreenSize(evt.screenSize);
+          updateBotMessage((m) => ({
+            ...m,
+            text: evt.text || m.text || '(Acción completada)',
+            image: evt.image || m.image,
+            screenSize: evt.screenSize || m.screenSize,
+            toolLogs: evt.toolLogs || m.toolLogs,
+            streaming: false
+          }));
+          return;
+        }
+
+        if (evt.type === 'stopped') {
+          updateBotMessage((m) => ({
+            ...m,
+            text: evt.text || 'Ejecución detenida.',
+            steps: [...(m.steps || []), evt],
+            streaming: false
+          }));
+          return;
+        }
+
+        if (evt.type === 'error') {
+          pushToast({ type: 'error', text: evt.text || 'Error del agente' });
+          updateBotMessage((m) => ({
+            ...m,
+            text: `❌ Error: ${evt.text || 'Error desconocido'}`,
+            steps: [...(m.steps || []), evt],
+            isError: true,
+            streaming: false
+          }));
+          return;
+        }
+
+        if (evt.type === 'confirm') {
+          updateBotMessage((m) => ({
+            ...m,
+            text: evt.text || m.text,
+            steps: [...(m.steps || []), evt],
+            streaming: false
+          }));
+          return;
+        }
+
+        updateBotMessage((m) => ({
+          ...m,
+          steps: [...(m.steps || []), evt],
+          ...(evt.image ? { image: evt.image } : {})
+        }));
       };
 
-      setMessages((prev) => [...prev, botMsg]);
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        const chunks = buffer.split('\n\n');
+        buffer = chunks.pop() || '';
+
+        for (const chunk of chunks) {
+          const lines = chunk.split('\n');
+          for (const line of lines) {
+            if (!line || line.startsWith(':')) continue;
+            if (line.startsWith('data:')) {
+              const jsonStr = line.slice(5).trim();
+              if (!jsonStr) continue;
+              try {
+                handleSseEvent(JSON.parse(jsonStr));
+              } catch {
+                // Ignorar fragmento inválido
+              }
+            }
+          }
+        }
+      }
+
+      // Asegurar fin de streaming si el servidor cerró sin evento final explícito
+      updateBotMessage((m) => (m.streaming ? { ...m, streaming: false } : m));
     } catch (err) {
       if (err?.isUserAbort) {
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: (Date.now() + 1).toString(),
-            role: 'system',
-            text: '⏹ Solicitud detenida por el usuario.',
-            timestamp: new Date()
-          }
-        ]);
+        updateBotMessage((m) => ({
+          ...m,
+          text: m.text || '⏹ Solicitud detenida por el usuario.',
+          streaming: false
+        }));
         return;
       }
 
       pushToast({ type: 'error', text: err.message });
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: (Date.now() + 1).toString(),
-          role: 'assistant',
-          text: `❌ Error: ${err.message}`,
-          isError: true,
-          timestamp: new Date()
-        }
-      ]);
+      updateBotMessage((m) => ({
+        ...m,
+        text: `❌ Error: ${err.message}`,
+        isError: true,
+        streaming: false
+      }));
     } finally {
       if (chatAbortRef.current === controller) {
         chatAbortRef.current = null;
@@ -320,7 +423,8 @@ export function useRemoteApi() {
           tool,
           args,
           summary: data.summary,
-          details: data.details
+          details: data.details,
+          expiresAt: Date.now() + 120000
         });
         return data;
       }
@@ -367,7 +471,7 @@ export function useRemoteApi() {
           headers: getHeaders(),
           body: JSON.stringify({ actionId, approved })
         },
-        120000
+        185000
       );
 
       if (res.status === 401) {
@@ -501,6 +605,7 @@ export function useRemoteApi() {
     checkHealth,
     sendMessage,
     stopChat,
+    stopAgent,
     executeAction,
     confirmAction,
     clearChat,

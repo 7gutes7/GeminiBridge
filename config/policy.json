@@ -1,0 +1,56 @@
+{
+  "allowedBundleIds": [
+    "com.apple.finder",
+    "com.google.antigravity-ide",
+    "com.google.Chrome",
+    "com.apple.Safari",
+    "com.apple.TextEdit",
+    "com.apple.Notes",
+    "com.apple.Terminal"
+  ],
+  "confirmBundleIds": [
+    "com.apple.Terminal",
+    "com.googlecode.iterm2",
+    "com.apple.systempreferences",
+    "com.apple.SystemSettings"
+  ],
+  "denyBundleIds": [
+    "com.apple.keychainaccess",
+    "com.1password.1password",
+    "com.bitwarden.desktop"
+  ],
+  "denyTextPatterns": [
+    "contraseña",
+    "password",
+    "cvv",
+    "número de tarjeta",
+    "card number",
+    "clabe",
+    "seed phrase"
+  ],
+  "denyUrlPatterns": [
+    "bank",
+    "banco",
+    "paypal",
+    "binance",
+    "bitso",
+    "mercadopago",
+    "stripe.com/dashboard"
+  ],
+  "confirmTools": [
+    "ejecutar_comando_shell",
+    "cerrar_app",
+    "bloquear_mac"
+  ],
+  "confirmKeyCombos": [
+    ["command", "q"],
+    ["command", "delete"],
+    ["command", "option", "escape"]
+  ],
+  "limits": {
+    "maxActions": 15,
+    "maxSeconds": 180,
+    "maxScreenshots": 4,
+    "maxRetriesPerStep": 2
+  }
+}
