@@ -22,7 +22,7 @@ export function isSensitiveAction(toolName) {
  * Genera y almacena una acción pendiente en memoria.
  * Expira automáticamente en 2 minutos (120,000 ms).
  */
-export function createPendingAction({ tool, args, summary, details, origin = 'manual' }) {
+export function createPendingAction({ tool, args, summary, details, origin = 'manual', sessionId = null }) {
   const actionId = crypto.randomUUID();
   const now = Date.now();
   const expiresAt = now + 120000; // 2 minutos
@@ -32,6 +32,7 @@ export function createPendingAction({ tool, args, summary, details, origin = 'ma
     tool,
     args: args || {},
     origin,
+    sessionId,
     summary: summary || `Confirmar ejecución de: ${tool}`,
     details: details || JSON.stringify(args || {}, null, 2),
     createdAt: now,
@@ -59,12 +60,15 @@ export function getPendingAction(actionId) {
 
 /**
  * Consume (recupera y elimina) una acción pendiente para su ejecución o descarte.
+ * Solo devuelve la acción si coincide el sessionId propietario.
  */
-export function consumePendingAction(actionId) {
+export function consumePendingAction(actionId, sessionId) {
   const action = getPendingAction(actionId);
-  if (action) {
-    pendingActions.delete(actionId);
+  if (!action || !sessionId || action.sessionId !== sessionId) {
+    return null;
   }
+
+  pendingActions.delete(actionId);
   return action;
 }
 

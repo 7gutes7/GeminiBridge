@@ -7,14 +7,34 @@ import * as macBridge from './macBridge.js';
 import * as yabaiBridge from './yabaiBridge.js';
 import { compareScreenshot } from './screenDiff.js';
 import { isSensitiveAction, createPendingAction } from './pendingActions.js';
+import { trimHistory, stripInlineData, assertValid } from './history.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const tmpDir = path.join(__dirname, 'tmp');
 
-// Historial en memoria (solo texto/tool metadata; NUNCA acumula imágenes)
-let conversationHistory = [];
-let pendingTurnState = null;
+// Estado por sesión: sessionId -> { history: [], busy: false, pendingTurn: null }
+const sessions = new Map();
+// Lock/mutex global para evitar ejecuciones simultáneas de dos sesiones sobre la misma Mac
+let agentBusy = false;
+
+function getSession(sessionId) {
+  if (!sessionId || typeof sessionId !== 'string') {
+    throw new Error('sessionId inválido.');
+  }
+  let session = sessions.get(sessionId);
+  if (!session) {
+    session = { history: [], busy: false, pendingTurn: null };
+    sessions.set(sessionId, session);
+  }
+  return session;
+}
+
+function createBusyError() {
+  const err = new Error('El agente está ocupado con otra instrucción.');
+  err.code = 'BUSY';
+  return err;
+}
 
 // Declaraciones de herramientas para la API de Gemini
 const functionDeclarations = [
@@ -242,38 +262,6 @@ Tus directrices principales:
 6. Las acciones 'ejecutar_comando_shell', 'cerrar_app' y 'bloquear_mac' requieren confirmación de dos pasos del usuario.`;
 
 /**
- * Recorta el historial conservando solo turnos completos que inician con un mensaje de texto de usuario.
- * Garantiza que nunca quede un par functionCall/functionResponse cortado a la mitad.
- */
-function trimHistory(history, maxTurns = 8) {
-  const turnStartIndices = [];
-  for (let i = 0; i < history.length; i++) {
-    const msg = history[i];
-    const firstPart = msg?.parts?.[0];
-    if (msg?.role === 'user' && firstPart && typeof firstPart.text === 'string' && !firstPart.functionResponse) {
-      turnStartIndices.push(i);
-    }
-  }
-
-  if (turnStartIndices.length <= maxTurns) {
-    return history;
-  }
-
-  const cutIndex = turnStartIndices[turnStartIndices.length - maxTurns];
-  return history.slice(cutIndex);
-}
-
-/**
- * Elimina cualquier inlineData residual del historial persistente para mantener visión 100% stateless.
- */
-function stripInlineDataFromHistory(history) {
-  return history.map((msg) => ({
-    ...msg,
-    parts: (msg.parts || []).filter((part) => !part.inlineData)
-  }));
-}
-
-/**
  * Reintento automático ante errores 503 (UNAVAILABLE) de Gemini.
  */
 async function generateContentWithRetry(ai, params, maxRetries = 2, delayMs = 2000) {
@@ -400,7 +388,7 @@ export async function analyzeScreenStateless(promptText, base64Image, windowsTex
 /**
  * Ejecuta el bucle agéntico multi-paso manteniendo la visión stateless (sin acumular imágenes).
  */
-async function runAgentLoop(ai, modelName, initialEphemeralParts = null) {
+async function runAgentLoop(ai, modelName, session, sessionId, initialEphemeralParts = null) {
   const toolLogs = [];
   let latestImage = null;
   let latestScreenSize = null;
@@ -414,19 +402,20 @@ async function runAgentLoop(ai, modelName, initialEphemeralParts = null) {
   while (currentStep < maxSteps) {
     currentStep++;
 
-    // Historial persistente siempre limpio de imágenes y recortado por turnos completos
-    conversationHistory = stripInlineDataFromHistory(trimHistory(conversationHistory, 8));
+    // Historial persistente siempre limpio de imágenes, recortado por turnos completos y validado
+    session.history = stripInlineData(trimHistory(session.history, 8));
+    assertValid(session.history);
 
     // Construir contents para esta llamada: historial textual + imagen efímera solo si aplica
     const requestContents = ephemeralVisionParts
       ? [
-          ...conversationHistory.slice(0, -1),
+          ...session.history.slice(0, -1),
           {
             role: 'user',
-            parts: [...(conversationHistory[conversationHistory.length - 1]?.parts || []), ...ephemeralVisionParts]
+            parts: [...(session.history[session.history.length - 1]?.parts || []), ...ephemeralVisionParts]
           }
         ]
-      : conversationHistory;
+      : session.history;
 
     // Descartar referencia a la imagen efímera inmediatamente después de preparar el request
     ephemeralVisionParts = null;
@@ -446,14 +435,14 @@ async function runAgentLoop(ai, modelName, initialEphemeralParts = null) {
 
     if (!functionCalls || functionCalls.length === 0) {
       finalReply = response.text || '(Acción completada)';
-      conversationHistory.push({
+      session.history.push({
         role: 'model',
         parts: modelParts
       });
       break;
     }
 
-    conversationHistory.push({
+    session.history.push({
       role: 'model',
       parts: modelParts
     });
@@ -473,10 +462,11 @@ async function runAgentLoop(ai, modelName, initialEphemeralParts = null) {
           args: toolArgs,
           summary: `Confirmación requerida para ejecutar "${toolName}"`,
           details: JSON.stringify(toolArgs, null, 2),
-          origin: 'chat'
+          origin: 'chat',
+          sessionId
         });
 
-        pendingTurnState = {
+        session.pendingTurn = {
           actionId: action.actionId,
           call,
           responsesSoFar: functionResponseParts,
@@ -561,7 +551,7 @@ async function runAgentLoop(ai, modelName, initialEphemeralParts = null) {
 
     // Guardar SOLO functionResponse textuales en el historial (la imagen va en nextStepVisionParts)
     if (functionResponseParts.length > 0) {
-      conversationHistory.push({
+      session.history.push({
         role: 'user',
         parts: functionResponseParts
       });
@@ -583,120 +573,151 @@ async function runAgentLoop(ai, modelName, initialEphemeralParts = null) {
 }
 
 /**
- * Procesa un mensaje de usuario en el bucle agéntico multi-paso.
+ * Procesa un mensaje de usuario en el bucle agéntico multi-paso por sesión.
  */
-export async function chat(userMessage) {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || apiKey === 'tu_clave_de_google_ai_studio') {
-    return {
-      reply: '⚠️ GEMINI_API_KEY no está configurada en el archivo .env del servidor.',
-      toolLogs: []
-    };
+export async function chat(sessionId, userMessage) {
+  const session = getSession(sessionId);
+  if (agentBusy || session.busy) {
+    throw createBusyError();
   }
 
-  // Si había una confirmación pendiente abandonada, limpiar su turno para evitar historial inválido
-  if (pendingTurnState) {
-    const stale = pendingTurnState;
-    pendingTurnState = null;
-    const abortParts = [
-      ...stale.responsesSoFar,
-      {
-        functionResponse: {
-          name: stale.call.name,
-          response: { ok: false, output: 'Confirmación cancelada al enviar una nueva instrucción.' }
-        }
-      },
-      ...stale.remainingCalls.map((c) => ({
-        functionResponse: {
-          name: c.name,
-          response: { ok: false, output: 'No ejecutada por nueva instrucción.' }
-        }
-      }))
-    ];
-    conversationHistory.push({ role: 'user', parts: abortParts });
+  agentBusy = true;
+  session.busy = true;
+
+  try {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey || apiKey === 'tu_clave_de_google_ai_studio') {
+      return {
+        reply: '⚠️ GEMINI_API_KEY no está configurada en el archivo .env del servidor.',
+        toolLogs: []
+      };
+    }
+
+    // Si había una confirmación pendiente abandonada, limpiar su turno para evitar historial inválido
+    if (session.pendingTurn) {
+      const stale = session.pendingTurn;
+      session.pendingTurn = null;
+      const abortParts = [
+        ...stale.responsesSoFar,
+        {
+          functionResponse: {
+            name: stale.call.name,
+            response: { ok: false, output: 'Confirmación cancelada al enviar una nueva instrucción.' }
+          }
+        },
+        ...stale.remainingCalls.map((c) => ({
+          functionResponse: {
+            name: c.name,
+            response: { ok: false, output: 'No ejecutada por nueva instrucción.' }
+          }
+        }))
+      ];
+      session.history.push({ role: 'user', parts: abortParts });
+    }
+
+    const modelName = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+    const ai = new GoogleGenAI({ apiKey });
+
+    session.history.push({
+      role: 'user',
+      parts: [{ text: userMessage }]
+    });
+
+    return await runAgentLoop(ai, modelName, session, sessionId);
+  } finally {
+    session.busy = false;
+    agentBusy = false;
   }
-
-  const modelName = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
-  const ai = new GoogleGenAI({ apiKey });
-
-  conversationHistory.push({
-    role: 'user',
-    parts: [{ text: userMessage }]
-  });
-
-  return await runAgentLoop(ai, modelName);
 }
 
 /**
  * Reanuda el bucle de Gemini tras aprobar o rechazar una acción sensible desde /api/confirm.
  */
-export async function resumeAfterConfirmation(actionId, approved) {
-  if (!pendingTurnState || pendingTurnState.actionId !== actionId) {
+export async function resumeAfterConfirmation(sessionId, actionId, approved) {
+  const session = getSession(sessionId);
+  if (agentBusy || session.busy) {
+    throw createBusyError();
+  }
+
+  if (!session.pendingTurn || session.pendingTurn.actionId !== actionId) {
     return null;
   }
 
-  const state = pendingTurnState;
-  pendingTurnState = null;
+  agentBusy = true;
+  session.busy = true;
 
-  let actionResult;
-  if (approved) {
-    actionResult = await executeToolCall(state.call.name, state.call.args || {});
-  } else {
-    actionResult = { ok: false, output: `El usuario rechazó ejecutar "${state.call.name}".` };
+  try {
+    const state = session.pendingTurn;
+    session.pendingTurn = null;
+
+    let actionResult;
+    if (approved) {
+      try {
+        actionResult = await executeToolCall(state.call.name, state.call.args || {});
+      } catch (toolErr) {
+        actionResult = { ok: false, output: toolErr.message || 'Error al ejecutar la herramienta.' };
+      }
+    } else {
+      actionResult = { ok: false, output: `El usuario rechazó ejecutar "${state.call.name}".` };
+    }
+
+    const combinedParts = [
+      ...state.responsesSoFar,
+      {
+        functionResponse: {
+          name: state.call.name,
+          response: {
+            ok: actionResult.ok,
+            output: actionResult.output
+          }
+        }
+      },
+      ...state.remainingCalls.map((c) => ({
+        functionResponse: {
+          name: c.name,
+          response: {
+            ok: false,
+            output: 'No ejecutada automáticamente tras confirmación; evalúa si aún es necesaria.'
+          }
+        }
+      }))
+    ];
+
+    session.history.push({
+      role: 'user',
+      parts: combinedParts
+    });
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    const modelName = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+    const ai = new GoogleGenAI({ apiKey });
+
+    const loopResult = await runAgentLoop(ai, modelName, session, sessionId);
+    return {
+      ...loopResult,
+      ok: actionResult.ok,
+      tool: state.call.name,
+      output: actionResult.output
+    };
+  } finally {
+    session.busy = false;
+    agentBusy = false;
   }
-
-  const combinedParts = [
-    ...state.responsesSoFar,
-    {
-      functionResponse: {
-        name: state.call.name,
-        response: {
-          ok: actionResult.ok,
-          output: actionResult.output
-        }
-      }
-    },
-    ...state.remainingCalls.map((c) => ({
-      functionResponse: {
-        name: c.name,
-        response: {
-          ok: false,
-          output: 'No ejecutada automáticamente tras confirmación; evalúa si aún es necesaria.'
-        }
-      }
-    }))
-  ];
-
-  conversationHistory.push({
-    role: 'user',
-    parts: combinedParts
-  });
-
-  const apiKey = process.env.GEMINI_API_KEY;
-  const modelName = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
-  const ai = new GoogleGenAI({ apiKey });
-
-  const loopResult = await runAgentLoop(ai, modelName);
-  return {
-    ...loopResult,
-    ok: actionResult.ok,
-    tool: state.call.name,
-    output: actionResult.output
-  };
 }
 
 /**
- * Limpia el historial de conversación y cualquier turno pendiente en memoria.
+ * Limpia el historial de conversación y cualquier turno pendiente en memoria para la sesión.
  */
-export function resetHistory() {
-  conversationHistory = [];
-  pendingTurnState = null;
+export function resetHistory(sessionId) {
+  const session = getSession(sessionId);
+  session.history = [];
+  session.pendingTurn = null;
   return { ok: true, message: 'Historial de chat reiniciado.' };
 }
 
 /**
- * Obtiene el historial actual en memoria.
+ * Obtiene el historial actual en memoria para la sesión.
  */
-export function getHistory() {
-  return conversationHistory;
+export function getHistory(sessionId) {
+  return getSession(sessionId).history;
 }

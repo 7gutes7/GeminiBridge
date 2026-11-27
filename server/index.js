@@ -149,9 +149,12 @@ app.post('/api/chat', async (req, res) => {
     }
 
     monitorLoop.notifyActivity();
-    const result = await geminiAgent.chat(message);
+    const result = await geminiAgent.chat(req.sessionId, message);
     res.json(result);
   } catch (error) {
+    if (error?.code === 'BUSY') {
+      return res.status(409).json({ error: 'El agente está ocupado con otra instrucción.' });
+    }
     console.error('Error en /api/chat:', error);
     res.status(500).json({
       error: 'Error interno en el procesamiento del chat',
@@ -178,6 +181,7 @@ app.post('/api/action', async (req, res) => {
         tool,
         args,
         origin: 'manual',
+        sessionId: req.sessionId,
         summary: `Ejecución manual solicitada para ${tool}`,
         details: JSON.stringify(args, null, 2)
       });
@@ -213,7 +217,7 @@ app.post('/api/confirm', async (req, res) => {
       return res.status(400).json({ error: 'Se requiere "actionId".' });
     }
 
-    const action = consumePendingAction(actionId);
+    const action = consumePendingAction(actionId, req.sessionId);
     if (!action) {
       return res.status(404).json({
         error: 'La acción no existe o ha expirado (válida por 2 minutos).'
@@ -221,7 +225,11 @@ app.post('/api/confirm', async (req, res) => {
     }
 
     if (action.origin === 'chat') {
-      const resumed = await geminiAgent.resumeAfterConfirmation(actionId, Boolean(approved));
+      const resumed = await geminiAgent.resumeAfterConfirmation(
+        req.sessionId,
+        actionId,
+        Boolean(approved)
+      );
       if (resumed) {
         return res.json(resumed);
       }
@@ -243,6 +251,9 @@ app.post('/api/confirm', async (req, res) => {
       image: result.image
     });
   } catch (error) {
+    if (error?.code === 'BUSY') {
+      return res.status(409).json({ error: 'El agente está ocupado con otra instrucción.' });
+    }
     console.error('Error en /api/confirm:', error);
     res.status(500).json({
       error: 'Error al procesar la confirmación',
@@ -270,7 +281,7 @@ app.get('/api/screenshot/latest', (req, res) => {
  * Limpia el historial de la conversación en memoria.
  */
 app.post('/api/chat/reset', (req, res) => {
-  const result = geminiAgent.resetHistory();
+  const result = geminiAgent.resetHistory(req.sessionId);
   res.json(result);
 });
 

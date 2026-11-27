@@ -141,7 +141,21 @@ export function useRemoteApi() {
         return;
       }
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+
+      if (res.status === 409) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: (Date.now() + 1).toString(),
+            role: 'assistant',
+            text: `⏳ ${data.error || 'El agente está ocupado con otra instrucción.'}`,
+            isError: true,
+            timestamp: new Date()
+          }
+        ]);
+        return;
+      }
 
       if (!res.ok) {
         throw new Error(data.error || 'Error en el servidor');
@@ -253,7 +267,37 @@ export function useRemoteApi() {
         return null;
       }
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+
+      if (res.status === 409) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: (Date.now() + 1).toString(),
+            role: 'assistant',
+            text: `⏳ ${data.error || 'El agente está ocupado con otra instrucción.'}`,
+            isError: true,
+            timestamp: new Date()
+          }
+        ]);
+        return null;
+      }
+
+      if (!res.ok) {
+        setPendingConfirmation(null);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: (Date.now() + 1).toString(),
+            role: 'assistant',
+            text: `❌ Error: ${data.error || 'Error al procesar la confirmación.'}`,
+            isError: true,
+            timestamp: new Date()
+          }
+        ]);
+        return null;
+      }
+
       setPendingConfirmation(null);
 
       if (data.image) {
