@@ -93,6 +93,7 @@ export function AppsDrawer({ isOpen, onClose, onSelectApp, disabled }) {
 
   const searchInputRef = useRef(null);
   const scrollContainerRef = useRef(null);
+  const previousFocusRef = useRef(null);
 
   const fetchApps = useCallback(async () => {
     setLoading(true);
@@ -120,12 +121,18 @@ export function AppsDrawer({ isOpen, onClose, onSelectApp, disabled }) {
   // Al abrir el panel, siempre refresca /api/apps (manteniendo lista anterior visible mientras actualiza running)
   useEffect(() => {
     if (isOpen) {
+      previousFocusRef.current = document.activeElement;
       setAnimatingIn(true);
       fetchApps();
       const focusTimer = setTimeout(() => {
         searchInputRef.current?.focus();
       }, 150);
-      return () => clearTimeout(focusTimer);
+      return () => {
+        clearTimeout(focusTimer);
+        if (previousFocusRef.current && typeof previousFocusRef.current.focus === 'function') {
+          previousFocusRef.current.focus();
+        }
+      };
     }
 
     setSearchQuery('');

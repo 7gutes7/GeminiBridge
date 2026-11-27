@@ -37,7 +37,7 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = process.env.PORT || 3000;
 const BIND_HOST = process.env.BIND_HOST || '127.0.0.1';
-const screenPath = path.join(__dirname, 'tmp', 'screen.jpg');
+const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 // Cabeceras de seguridad en todas las respuestas
 app.use((req, res, next) => {
@@ -290,16 +290,37 @@ app.post('/api/confirm', async (req, res) => {
 
 /**
  * GET /api/screenshot/latest
- * Sirve la captura más reciente almacenada en server/tmp/screen.jpg.
+ * Sirve la captura más reciente disponible por compatibilidad.
  */
-app.get('/api/screenshot/latest', (req, res) => {
-  if (!fs.existsSync(screenPath)) {
+app.get('/api/screenshot/latest', async (req, res) => {
+  const latestPath = await macBridge.getLatestScreenshotPath();
+  if (!latestPath || !fs.existsSync(latestPath)) {
     return res.status(404).json({ error: 'No hay capturas disponibles aún.' });
   }
 
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
   res.setHeader('Content-Type', 'image/jpeg');
-  res.sendFile(screenPath);
+  res.sendFile(latestPath);
+});
+
+/**
+ * GET /api/screenshot/:id
+ * Sirve una captura histórica específica por UUID v4 con caché privada.
+ */
+app.get('/api/screenshot/:id', (req, res) => {
+  const { id } = req.params;
+  if (!UUID_V4_RE.test(id)) {
+    return res.status(400).json({ error: 'Identificador de captura inválido.' });
+  }
+
+  const shotPath = path.join(__dirname, 'tmp', 'shots', `${id}.jpg`);
+  if (!fs.existsSync(shotPath)) {
+    return res.status(404).json({ error: 'Captura no encontrada.' });
+  }
+
+  res.setHeader('Cache-Control', 'private, max-age=3600');
+  res.setHeader('Content-Type', 'image/jpeg');
+  res.sendFile(shotPath);
 });
 
 /**

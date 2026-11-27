@@ -1,6 +1,6 @@
 // client/src/App.jsx
 import React, { useState } from 'react';
-import { Send, CornerDownLeft } from 'lucide-react';
+import { Send, Square } from 'lucide-react';
 import { useRemoteApi } from './hooks/useRemoteApi.js';
 import { PinLock } from './components/PinLock.jsx';
 import { Header } from './components/Header.jsx';
@@ -15,13 +15,16 @@ export default function App() {
     isOnline,
     healthData,
     messages,
-    loading,
+    chatLoading,
+    actionLoading,
+    authLoading,
     errorMsg,
     pendingConfirmation,
     screenSize,
     loginWithPin,
     logout,
     sendMessage,
+    stopChat,
     executeAction,
     confirmAction,
     clearChat,
@@ -42,7 +45,7 @@ export default function App() {
 
   const handleSend = (e) => {
     e?.preventDefault();
-    if (!inputText.trim() || loading) return;
+    if (!inputText.trim() || chatLoading) return;
     sendMessage(inputText.trim());
     setInputText('');
   };
@@ -54,8 +57,8 @@ export default function App() {
     }
   };
 
-  const handleTapClick = async (x, y) => {
-    await executeAction('clic_en_coordenadas', { x, y, tipo: 'left' });
+  const handleTapClick = async ({ xNorm, yNorm, tipo = 'left' }) => {
+    await executeAction('clic_en_coordenadas', { xNorm, yNorm, tipo });
     // Refrescar automáticamente 800ms después
     setTimeout(() => {
       takeInstantScreenshot();
@@ -68,7 +71,7 @@ export default function App() {
       <PinLock
         onUnlock={loginWithPin}
         errorMsg={errorMsg}
-        loading={loading}
+        loading={authLoading}
       />
     );
   }
@@ -82,23 +85,23 @@ export default function App() {
         onTakeScreenshot={takeInstantScreenshot}
         onClearChat={clearChat}
         onLogout={logout}
-        loading={loading}
+        actionLoading={actionLoading}
       />
 
       {/* Feed del chat y capturas */}
       <ChatFeed
         messages={messages}
-        loading={loading}
+        loading={chatLoading}
         screenSize={screenSize}
         onTapClick={handleTapClick}
         onRefreshScreenshot={takeInstantScreenshot}
       />
 
-      {/* Barra horizontal de Quick Actions */}
+      {/* Barra horizontal de Quick Actions (no bloqueada por chatLoading) */}
       <QuickActionsBar
         onAction={executeAction}
         onOpenApps={() => setIsAppsOpen(true)}
-        disabled={loading || !isOnline}
+        disabled={actionLoading || !isOnline}
       />
 
       {/* Área fija de entrada de texto (Bottom Safe Area Ergonomics) */}
@@ -109,18 +112,32 @@ export default function App() {
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Instrucción para Mac (ej. abre Safari o escribe a Antigravity)..."
-            disabled={loading || !isOnline}
-            className="w-full py-3 pl-4 pr-11 text-xs rounded-2xl glass-panel text-white placeholder-neutral-500 focus:outline-none focus:border-blue-500/50 transition"
+            placeholder="Instrucción para Mac (ej. abre Safari)..."
+            aria-label="Instrucción para Mac"
+            disabled={chatLoading || !isOnline}
+            className="w-full py-3 pl-4 pr-14 text-base rounded-2xl glass-panel text-white placeholder-neutral-500 focus:outline-none focus:border-blue-500/50 transition"
           />
 
-          <button
-            type="submit"
-            disabled={!inputText.trim() || loading || !isOnline}
-            className="absolute right-1.5 p-2 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-30 disabled:hover:bg-blue-600 text-white transition active:scale-95 shadow-md shadow-blue-500/20"
-          >
-            <Send className="w-3.5 h-3.5" />
-          </button>
+          {chatLoading ? (
+            <button
+              type="button"
+              onClick={stopChat}
+              aria-label="Detener solicitud"
+              className="shrink-0 min-h-[44px] px-3.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold flex items-center gap-1.5 transition active:scale-95 shadow-md shadow-rose-500/20"
+            >
+              <Square className="w-3.5 h-3.5 fill-current" />
+              <span>Detener</span>
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={!inputText.trim() || !isOnline}
+              aria-label="Enviar mensaje"
+              className="absolute right-1 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-30 disabled:hover:bg-blue-600 text-white transition active:scale-95 shadow-md shadow-blue-500/20"
+            >
+              <Send className="w-4 h-4" />
+            </button>
+          )}
         </form>
       </div>
 
@@ -128,7 +145,7 @@ export default function App() {
       <ConfirmModal
         pendingConfirmation={pendingConfirmation}
         onConfirm={confirmAction}
-        loading={loading}
+        loading={actionLoading}
       />
 
       {/* Cajón de Aplicaciones de macOS */}
@@ -136,7 +153,7 @@ export default function App() {
         isOpen={isAppsOpen}
         onClose={() => setIsAppsOpen(false)}
         onSelectApp={handleSelectApp}
-        disabled={loading || !isOnline}
+        disabled={actionLoading || !isOnline}
       />
     </div>
   );

@@ -1,4 +1,5 @@
 // server/macBridge.js
+import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
@@ -10,11 +11,18 @@ const execFileAsync = promisify(execFile);
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const tmpDir = path.join(__dirname, 'tmp');
+const shotsDir = path.join(tmpDir, 'shots');
+const MAX_STORED_SHOTS = 30;
 
-// Asegurar directorio temporal
+// Asegurar directorios temporales
 if (!fs.existsSync(tmpDir)) {
   fs.mkdirSync(tmpDir, { recursive: true });
 }
+if (!fs.existsSync(shotsDir)) {
+  fs.mkdirSync(shotsDir, { recursive: true });
+}
+
+let latestScreenshotPath = null;
 
 // Caché de ruta de cliclick
 let cliclickPathCache = null;
@@ -145,46 +153,65 @@ export async function bloquearMac() {
   }
 }
 
+function writeClipboardText(text) {
+  return new Promise((resolve, reject) => {
+    const proc = execFile('/usr/bin/pbcopy', [], (err) => {
+      if (err) return reject(err);
+      resolve();
+    });
+    proc.stdin.write(text, 'utf8');
+    proc.stdin.end();
+  });
+}
+
 /**
  * Escribe texto confiablemente usando pbcopy + Cmd+V para soportar acentos, ñ, y código.
+ * Preserva y restaura el portapapeles previo del usuario si pbpaste tiene éxito.
  */
 export async function escribirTexto(texto, presionarEnter = false) {
-  return new Promise((resolve) => {
-    try {
-      const pbcopy = execFile('/usr/bin/pbcopy', [], (err) => {
-        if (err) {
-          return resolve({ ok: false, output: `Error al copiar al portapapeles: ${err.message}` });
-        }
+  let previousClipboard = null;
+  let hasPreviousClipboard = false;
 
-        // Simular Cmd + V
-        const pasteScript = 'tell application "System Events" to keystroke "v" using command down';
-        execFile('/usr/bin/osascript', ['-e', pasteScript], async (pasteErr) => {
-          if (pasteErr) {
-            return resolve({ ok: false, output: `Error al pegar texto con Cmd+V: ${pasteErr.message}` });
-          }
+  try {
+    const { stdout } = await execFileAsync('/usr/bin/pbpaste', [], {
+      maxBuffer: 5 * 1024 * 1024
+    });
+    previousClipboard = stdout;
+    hasPreviousClipboard = true;
+  } catch {
+    // Continuar sin restaurar si pbpaste falla
+  }
 
-          if (presionarEnter) {
-            await new Promise((r) => setTimeout(r, 150));
-            const enterScript = 'tell application "System Events" to key code 36';
-            execFile('/usr/bin/osascript', ['-e', enterScript], (enterErr) => {
-              if (enterErr) {
-                return resolve({ ok: false, output: `Error al presionar Enter: ${enterErr.message}` });
-              }
-              resolve({ ok: true, output: `Texto escrito (${texto.length} caracteres) con Enter.` });
-            });
-          } else {
-            resolve({ ok: true, output: `Texto escrito (${texto.length} caracteres).` });
-          }
-        });
-      });
+  try {
+    await writeClipboardText(texto);
 
-      // Pasar texto por stdin para garantizar codificación UTF-8 pura
-      pbcopy.stdin.write(texto, 'utf8');
-      pbcopy.stdin.end();
-    } catch (e) {
-      resolve({ ok: false, output: `Error en escribirTexto: ${e.message}` });
+    const pasteScript = 'tell application "System Events" to keystroke "v" using command down';
+    await execFileAsync('/usr/bin/osascript', ['-e', pasteScript]);
+
+    if (presionarEnter) {
+      await new Promise((r) => setTimeout(r, 150));
+      const enterScript = 'tell application "System Events" to key code 36';
+      await execFileAsync('/usr/bin/osascript', ['-e', enterScript]);
     }
-  });
+
+    if (hasPreviousClipboard) {
+      await new Promise((r) => setTimeout(r, 300));
+      try {
+        await writeClipboardText(previousClipboard);
+      } catch {
+        // Ignorar errores al restaurar portapapeles
+      }
+    }
+
+    return {
+      ok: true,
+      output: presionarEnter
+        ? `Texto escrito (${texto.length} caracteres) con Enter.`
+        : `Texto escrito (${texto.length} caracteres).`
+    };
+  } catch (error) {
+    return { ok: false, output: `Error en escribirTexto: ${error.message}` };
+  }
 }
 
 /**
@@ -297,18 +324,19 @@ export async function clicEnCoordenadas(x, y, tipo = 'left', xNorm = null, yNorm
 }
 
 /**
- * Obtiene las dimensiones lógicas de la pantalla en puntos.
+ * Obtiene las dimensiones lógicas de la pantalla principal en puntos usando NSScreen.
  */
 export async function obtenerDimensionesPantalla() {
   try {
     const { stdout } = await execFileAsync('/usr/bin/osascript', [
+      '-l',
+      'JavaScript',
       '-e',
-      'tell application "Finder" to get bounds of window of desktop'
+      'ObjC.import("AppKit"); var f=$.NSScreen.mainScreen.frame; JSON.stringify({w:f.size.width,h:f.size.height})'
     ]);
-    // Salida típica: "0, 0, 1440, 900"
-    const parts = stdout.trim().split(',').map((p) => parseInt(p.trim(), 10));
-    if (parts.length >= 4) {
-      return { width: parts[2], height: parts[3] };
+    const parsed = JSON.parse(stdout.trim());
+    if (Number.isFinite(parsed?.w) && Number.isFinite(parsed?.h) && parsed.w > 0 && parsed.h > 0) {
+      return { width: Math.round(parsed.w), height: Math.round(parsed.h) };
     }
   } catch {
     // Fallback
@@ -317,15 +345,79 @@ export async function obtenerDimensionesPantalla() {
 }
 
 /**
- * Toma una captura de pantalla optimizada (máx. 1024px, JPEG 75%) y la guarda en server/tmp/screen.jpg.
+ * Rota la carpeta server/tmp/shots/ dejando solo las N capturas más recientes.
+ */
+async function rotateShotsDirectory(maxFiles = MAX_STORED_SHOTS) {
+  try {
+    const entries = await fs.promises.readdir(shotsDir);
+    const jpgFiles = entries.filter((name) => name.endsWith('.jpg'));
+    if (jpgFiles.length <= maxFiles) return;
+
+    const withStats = await Promise.all(
+      jpgFiles.map(async (name) => {
+        const fullPath = path.join(shotsDir, name);
+        const stat = await fs.promises.stat(fullPath).catch(() => null);
+        return stat ? { fullPath, mtimeMs: stat.mtimeMs } : null;
+      })
+    );
+
+    const sorted = withStats.filter(Boolean).sort((a, b) => b.mtimeMs - a.mtimeMs);
+    const toDelete = sorted.slice(maxFiles);
+    await Promise.all(toDelete.map((item) => fs.promises.unlink(item.fullPath).catch(() => {})));
+  } catch {
+    // Ignorar errores de rotación
+  }
+}
+
+/**
+ * Devuelve la ruta de la captura de pantalla más reciente disponible.
+ */
+export async function getLatestScreenshotPath() {
+  if (latestScreenshotPath && fs.existsSync(latestScreenshotPath)) {
+    return latestScreenshotPath;
+  }
+
+  try {
+    const entries = await fs.promises.readdir(shotsDir);
+    const jpgFiles = entries.filter((name) => name.endsWith('.jpg'));
+    if (jpgFiles.length > 0) {
+      const withStats = await Promise.all(
+        jpgFiles.map(async (name) => {
+          const fullPath = path.join(shotsDir, name);
+          const stat = await fs.promises.stat(fullPath).catch(() => null);
+          return stat ? { fullPath, mtimeMs: stat.mtimeMs } : null;
+        })
+      );
+      const sorted = withStats.filter(Boolean).sort((a, b) => b.mtimeMs - a.mtimeMs);
+      if (sorted[0]) {
+        latestScreenshotPath = sorted[0].fullPath;
+        return latestScreenshotPath;
+      }
+    }
+  } catch {
+    // Ignorar y pasar al fallback
+  }
+
+  const legacyPath = path.join(tmpDir, 'screen.jpg');
+  return fs.existsSync(legacyPath) ? legacyPath : null;
+}
+
+/**
+ * Toma una captura de pantalla optimizada (máx. 1024px, JPEG 75%) y la guarda en server/tmp/shots/<id>.jpg.
  * Si cropToActiveWindow=true y Yabai devuelve el frame de la ventana enfocada, recorta solo esa región.
+ * Si no hay recorte Yabai, captura solo la pantalla principal (-D 1).
  */
 export async function tomarCaptura({
   cropToActiveWindow = false,
   maxWidth = 1024,
   quality = 75
 } = {}) {
-  const screenPath = path.join(tmpDir, 'screen.jpg');
+  if (!fs.existsSync(shotsDir)) {
+    fs.mkdirSync(shotsDir, { recursive: true });
+  }
+
+  const id = crypto.randomUUID();
+  const shotPath = path.join(shotsDir, `${id}.jpg`);
   let cropped = false;
   let croppedFrame = null;
 
@@ -342,7 +434,11 @@ export async function tomarCaptura({
       }
     }
 
-    captureArgs.push(screenPath);
+    if (!cropped) {
+      captureArgs.push('-D', '1');
+    }
+
+    captureArgs.push(shotPath);
     await execFileAsync('/usr/sbin/screencapture', captureArgs);
 
     // Redimensionar a máximo maxWidth (1024px) y comprimir a JPEG quality (75%)
@@ -353,11 +449,14 @@ export async function tomarCaptura({
         '-s',
         'formatOptions',
         String(quality),
-        screenPath
+        shotPath
       ]);
     } catch {
       // Continuar si sips falla
     }
+
+    latestScreenshotPath = shotPath;
+    await rotateShotsDirectory(MAX_STORED_SHOTS);
 
     const { width, height } = await obtenerDimensionesPantalla();
 
@@ -366,8 +465,9 @@ export async function tomarCaptura({
       output: cropped
         ? `Captura recortada a la ventana activa (${croppedFrame.w}x${croppedFrame.h}, máx ${maxWidth}px, JPEG ${quality}%).`
         : `Captura de pantalla realizada (máx ${maxWidth}px, JPEG ${quality}%).`,
-      image: `/api/screenshot/latest?t=${Date.now()}`,
-      filePath: screenPath,
+      id,
+      image: `/api/screenshot/${id}`,
+      filePath: shotPath,
       width,
       height,
       cropped,

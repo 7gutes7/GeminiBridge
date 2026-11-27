@@ -77,6 +77,7 @@ export function QuickActionsBar({ onAction, onOpenApps, disabled }) {
           return (
             <button
               key={act.id}
+              type="button"
               onClick={() => {
                 if (act.onClick) {
                   act.onClick();
@@ -85,7 +86,7 @@ export function QuickActionsBar({ onAction, onOpenApps, disabled }) {
                 }
               }}
               disabled={disabled}
-              className="glass-pill flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium text-neutral-200 active:scale-95 disabled:opacity-40 transition-all shadow-sm"
+              className="glass-pill flex items-center gap-1.5 px-3 py-2.5 min-h-[44px] rounded-xl text-xs font-medium text-neutral-200 active:scale-95 disabled:opacity-40 transition-all shadow-sm"
             >
               <IconComponent className={`w-3.5 h-3.5 ${act.color}`} />
               <span>{act.label}</span>
