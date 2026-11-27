@@ -193,7 +193,7 @@ app.post('/api/agent/run', async (req, res) => {
     }
   }, 15000);
 
-  req.on('close', () => {
+  res.on('close', () => {
     if (!res.writableEnded) {
       closed = true;
       clearInterval(pingInterval);
