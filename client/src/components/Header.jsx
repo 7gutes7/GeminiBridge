@@ -1,6 +1,7 @@
 // client/src/components/Header.jsx
 import React from 'react';
-import { Camera, Trash2, Lock, Laptop } from 'lucide-react';
+import { Camera, Trash2, Lock, Laptop, Download } from 'lucide-react';
+import { usePwaInstall } from '../hooks/usePwaInstall.js';
 
 export function Header({
   isOnline,
@@ -10,6 +11,7 @@ export function Header({
   onLogout,
   actionLoading
 }) {
+  const { canInstall, promptInstall } = usePwaInstall();
   const formatUptime = (seconds) => {
     if (!seconds) return '0m';
     const hrs = Math.floor(seconds / 3600);
@@ -47,6 +49,18 @@ export function Header({
 
       {/* Botones de acción rápida en cabecera (>= 44x44 px) */}
       <div className="flex items-center gap-1.5 shrink-0">
+        {canInstall && (
+          <button
+            type="button"
+            onClick={promptInstall}
+            aria-label="Instalar aplicación"
+            title="Instalar aplicación en el teléfono"
+            className="glass-pill min-w-[44px] min-h-[44px] flex items-center justify-center text-blue-300 hover:text-white rounded-xl active:scale-95"
+          >
+            <Download className="w-4 h-4 text-blue-400" />
+          </button>
+        )}
+
         <button
           type="button"
           onClick={onTakeScreenshot}

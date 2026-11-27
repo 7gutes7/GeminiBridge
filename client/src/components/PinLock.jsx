@@ -1,8 +1,10 @@
 // client/src/components/PinLock.jsx
 import React, { useState, useEffect } from 'react';
-import { Delete, ShieldAlert, Cpu } from 'lucide-react';
+import { Delete, ShieldAlert, Cpu, Download } from 'lucide-react';
+import { usePwaInstall } from '../hooks/usePwaInstall.js';
 
 export function PinLock({ onUnlock, errorMsg, loading }) {
+  const { canInstall, promptInstall } = usePwaInstall();
   const [pinInput, setPinInput] = useState('');
   const [pinLength, setPinLength] = useState(6);
 
@@ -132,6 +134,18 @@ export function PinLock({ onUnlock, errorMsg, loading }) {
             <Delete className="w-6 h-6" />
           </button>
         </div>
+
+        {canInstall && (
+          <button
+            type="button"
+            onClick={promptInstall}
+            aria-label="Instalar aplicación en el teléfono"
+            className="w-full min-h-[44px] py-3 px-4 rounded-2xl bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/40 text-blue-200 text-xs font-semibold flex items-center justify-center gap-2 active:scale-95 transition"
+          >
+            <Download className="w-4 h-4 text-blue-400" />
+            <span>Instalar app en el teléfono</span>
+          </button>
+        )}
       </div>
     </div>
   );
