@@ -1,115 +1,147 @@
 # 🍏 Mac Remote AI Control Center
 
-Aplicación web progresiva (PWA / Mobile-First) alojada localmente en tu Mac y accesible de forma privada desde tu smartphone a través de **Tailscale**. Permite controlar macOS a distancia mediante lenguaje natural usando la **API de Gemini (bucle agéntico con Function Calling)**, visualización de capturas en tiempo real con modo interactivo **"Tap-to-Click"**, y puente de comunicación automatizado con **Antigravity IDE**.
+Aplicación web progresiva (**PWA / Mobile-First**) alojada localmente en tu Mac y accesible de forma privada por HTTPS desde tu smartphone mediante **Tailscale Serve**. Controla macOS en lenguaje natural con un orquestador agéntico de **Gemini (`@google/genai`)** basado en el ciclo **percibir → razonar → actuar → verificar**, árbol de accesibilidad (**AX**), inspección de ventanas con **Yabai**, visión **100% stateless**, motor de políticas de seguridad, **Kill Switch**, bitácora de auditoría y puente verificado con **Antigravity IDE**.
 
 ---
 
 ## 📋 Requisitos Previos
 
 1. **Node.js** v20 o superior.
-2. **Tailscale** instalado en tu Mac y en tu smartphone ([tailscale.com](https://tailscale.com)).
+2. **Tailscale** instalado y autenticado en tu Mac y en tu smartphone ([tailscale.com](https://tailscale.com)).
 3. Clave de API de **Google AI Studio** ([aistudio.google.com](https://aistudio.google.com)).
-4. (Recomendado para clics remotos): **cliclick** vía Homebrew:
+4. **cliclick** (requerido para clics remotos / Tap-to-Click):
    ```bash
    brew install cliclick
+   ```
+5. **yabai** *(opcional, recomendado para consulta rápida de ventanas y recorte exacto al frame activo; si no está instalado, el servidor usa automáticamente un respaldo nativo con `osascript`)*:
+   ```bash
+   brew install koekeishiya/formulae/yabai
    ```
 
 ---
 
-## 🔒 1. Permisos de macOS (Obligatorio)
+## 🔒 1. Permisos Obligatorios de macOS
 
-Para que el servidor de Node pueda interactuar con la pantalla, teclado y aplicaciones:
+El proceso que ejecuta Node (`Terminal`, `iTerm` o `Antigravity`) necesita dos permisos en **Ajustes del Sistema > Privacidad y seguridad**:
 
-1. Ve a **Ajustes del Sistema > Privacidad y seguridad > Accesibilidad**:
-   * Asegúrate de marcar y habilitar la aplicación donde corre Node (`Terminal`, `iTerm`, o `Antigravity`).
-2. Ve a **Ajustes del Sistema > Privacidad y seguridad > Grabación de pantalla y audio del sistema**:
-   * Habilita igualmente la aplicación (`Terminal`, `iTerm`, etc.) para permitir la toma de capturas con `screencapture`.
+1. **Accesibilidad**: permite leer el árbol AX (`System Events`), enfocar ventanas, escribir texto y enviar atajos.
+2. **Grabación de pantalla y audio del sistema**: permite tomar capturas con `screencapture`.
+
+> Tras conceder o actualizar permisos, reinicia la aplicación terminal donde ejecutas el servidor.
 
 ---
 
-## ⚙️ 2. Configuración de Variables de Entorno
+## ⚙️ 2. Variables de Entorno
 
-Copia el archivo `.env.example` a `.env`:
+Copia `.env.example` a `.env` y ajusta tus valores:
 
 ```bash
 cp .env.example .env
 ```
 
-Edita `.env` con tus valores:
-
 ```env
 PORT=3000
 BIND_HOST=127.0.0.1
 COOKIE_SECURE=true
-GEMINI_API_KEY=AIzaSy...tu_clave_de_gemini
-GEMINI_MODEL=gemini-2.5-flash
 ACCESS_PIN=123456
+GEMINI_API_KEY=tu_clave_de_google_ai_studio
+GEMINI_MODEL=gemini-2.5-flash
 PROJECTS_BASE_DIR=/Users/tu_usuario/Projects
 ANTIGRAVITY_CHAT_SHORTCUT=l
+MONITOR_AUTOSTART=false
+MONITOR_INTERVAL_MS=300000
 ```
 
-* **`ACCESS_PIN`**: PIN numérico de 6 a 10 dígitos que solicitará la aplicación en tu celular para autorizar el acceso (el servidor no arrancará sin un PIN válido).
-* **`BIND_HOST`**: Dirección de escucha del servidor (`127.0.0.1` recomendado para publicar únicamente vía Tailscale Serve; `0.0.0.0` solo para pruebas temporales en LAN local).
-* **`COOKIE_SECURE`**: En `true` (por defecto) exige HTTPS para enviar la cookie de sesión. Usa `false` únicamente durante pruebas locales HTTP en tu LAN.
-* **`ANTIGRAVITY_CHAT_SHORTCUT`**: La tecla de acceso rápido configurada en macOS para abrir el chat de Antigravity (`Cmd + <tecla>`), por defecto `l`.
+| Variable | Descripción |
+|----------|-------------|
+| `PORT` | Puerto HTTP local del servidor Express (por defecto `3000`). |
+| `BIND_HOST` | Interfaz de red donde escucha Express (`127.0.0.1` por defecto para producción con Tailscale Serve; `0.0.0.0` solo para pruebas temporales en LAN). |
+| `ACCESS_PIN` | **Obligatorio.** PIN numérico de **6 a 10 dígitos** (`/^\d{6,10}$/`). El servidor aborta el arranque si falta o no cumple el formato. |
+| `COOKIE_SECURE` | En `true` (por defecto) marca la cookie `mra_session` como `Secure` (solo HTTPS). Usa `false` únicamente para pruebas locales por HTTP. |
+| `GEMINI_API_KEY` | Clave de API de Google Gemini. |
+| `GEMINI_MODEL` | Modelo de Gemini utilizado por el orquestador y el monitor stateless. |
+| `PROJECTS_BASE_DIR` | Directorio raíz permitido para `ejecutar_comando_shell` (con protección contra *path traversal*). |
+| `ANTIGRAVITY_CHAT_SHORTCUT` | Tecla usada junto con `Cmd` para enfocar el panel de chat de Antigravity IDE (por defecto `l` → `Cmd+L`). |
+| `MONITOR_AUTOSTART` | Si es `true`, inicia automáticamente el monitor periódico al arrancar el servidor. |
+| `MONITOR_INTERVAL_MS` | Intervalo base del monitor inteligente en milisegundos (por defecto `300000` = 5 min). |
 
 ---
 
-## 🚀 3. Instalación y Ejecución
+## 🚀 3. Instalación, Verificación y Ejecución
 
-### Instalar todas las dependencias (servidor y cliente):
 ```bash
+# Instalar dependencias de servidor y cliente
 npm run install:all
-```
 
-### Compilar el frontend para producción:
-```bash
-npm run build
-```
+# Ejecutar suite de pruebas unitarias (historial, percepción AX y políticas)
+npm test
 
-### Iniciar el servidor (con protección contra suspensión de Mac):
-```bash
+# Verificar sintaxis del backend + compilar bundle de producción del cliente
+npm run check
+
+# Iniciar servidor en producción (evita reposo con caffeinate)
 npm run start
-```
-> El script `npm run start` utiliza `caffeinate -i node server/index.js` para evitar automáticamente que la Mac entre en modo de reposo mientras el servidor esté activo.
 
-### Modo Desarrollo (Vite + Nodemon/Node en paralelo):
-```bash
+# Modo desarrollo (servidor + Vite en paralelo)
 npm run dev
 ```
 
 ---
 
-## 📱 4. Conexión desde el Smartphone con Tailscale
+## 📱 4. Conexión Segura con Tailscale Serve e Instalación PWA
 
-### Opción recomendada (Producción con HTTPS vía Tailscale Serve)
-El servidor escucha por defecto únicamente en `127.0.0.1:3000` para no quedar expuesto en redes Wi-Fi públicas o locales.
+### Producción recomendada (HTTPS privado vía Tailscale Serve)
 
-1. Abre la app de **Tailscale** en tu Mac y en tu teléfono, y asegúrate de que ambos estén conectados a tu red privada ("tailnet").
-2. En tu Mac, publica el servidor local con certificado HTTPS automático usando Tailscale Serve:
+Con `BIND_HOST=127.0.0.1` y `COOKIE_SECURE=true`, el puerto `3000` no queda expuesto en ninguna red Wi-Fi local ni pública.
+
+1. Verifica que **Tailscale** esté conectado en tu Mac y en tu teléfono a la misma *tailnet*.
+2. Compila e inicia el servidor:
+   ```bash
+   npm run build && npm run start
+   ```
+3. Publica el servidor local por HTTPS dentro de tu *tailnet*:
    ```bash
    tailscale serve --bg --https=443 http://127.0.0.1:3000
    ```
-3. En el navegador de tu celular (Safari o Chrome), ingresa a la URL HTTPS asignada a tu Mac:
-   ```text
-   https://<nombre-mac>.<tailnet>.ts.net
-   ```
-4. Ingresa el **PIN** (6 a 10 dígitos) configurado en `.env` en el teclado numérico en pantalla.
-5. *(Opcional)* En Safari en iOS, pulsa el botón **Compartir > Agregar a pantalla de inicio** (o en Chrome Android **Instalar app**) para usarla a pantalla completa.
+   *(El comando imprimirá tu URL `https://<nombre-mac>.<tailnet>.ts.net` con certificado TLS válido automático).*
+4. Abre esa URL `https://...ts.net` desde el navegador de tu teléfono e ingresa tu `ACCESS_PIN`.
+5. **Instalar como PWA a pantalla completa:**
+   * **Android (Chrome):** toca el menú `⋮` > **Instalar aplicación** (o **Agregar a la pantalla principal**).
+   * **iPhone (Safari):** toca **Compartir** > **Agregar a pantalla de inicio**.
 
-### Pruebas temporales en LAN local (HTTP)
-Si necesitas probar en tu red Wi-Fi local sin HTTPS, configura explícitamente en `.env`:
+### Nota para pruebas temporales en LAN local (HTTP)
 
-```env
-BIND_HOST=0.0.0.0
-COOKIE_SECURE=false
-```
-
-Reinicia el servidor e ingresa desde tu celular a `http://<IP-LAN-de-tu-Mac>:3000`. Al terminar las pruebas, restaura `BIND_HOST=127.0.0.1` y `COOKIE_SECURE=true` para no exponer el servicio en redes compartidas ni enviar cookies sin cifrado.
+Si deseas probar en la misma red Wi-Fi sin HTTPS, define temporalmente en `.env` `BIND_HOST=0.0.0.0` y `COOKIE_SECURE=false`, reinicia el servidor y abre `http://<IP-LAN-Mac>:3000`. Al terminar, restaura `BIND_HOST=127.0.0.1` y `COOKIE_SECURE=true`.
 
 ---
 
-## 🛡️ Seguridad y Confirmación de 2 Pasos
+## ⚡ 5. Arquitectura de Ahorro de Tokens y Percepción
 
-* **Sesión por Cookie y Protección de API:** El inicio de sesión en `POST /api/login` compara el PIN en tiempo constante (`crypto.timingSafeEqual`) y emite una cookie `mra_session` (`HttpOnly; SameSite=Strict; Secure`) válida por 12 horas. Cada petición a `/api/*` valida dicha cookie. Tras 5 intentos fallidos consecutivos, la IP (o usuario de Tailscale) se bloquea con backoff exponencial (60 s iniciales, duplicándose en cada bloqueo hasta un máximo de 1 hora).
-* **Confirmación de Acciones Sensibles:** Comandos como ejecución de scripts shell (`ejecutar_comando_shell`), cerrar aplicaciones (`cerrar_app`) o suspender/bloquear la Mac (`bloquear_mac`) se pausan automáticamente y muestran un modal en tu celular con los detalles exactos para que pulses **"Aprobar y Ejecutar"** antes de realizarse.
+* **Texto primero (Yabai + AX + Logs):** antes de pedir capturas, el orquestador adjunta automáticamente un snapshot del árbol de accesibilidad (`ver_pantalla_ax`: hasta 150 elementos con `id`, `role`, `title`, `value` truncado a 80 caracteres y coordenadas `frameNorm` `0–1000`) y dispone de `GET /api/yabai/windows` (`consultar_ventanas_yabai`) y `leer_logs_recientes`.
+* **Acciones AX directas:** prioriza `ax_pulsar` y `ax_escribir` sobre clics por coordenadas, adjuntando automáticamente un diff resumido del árbol AX tras cada acción que modifica la interfaz.
+* **Visión 100% stateless:** ninguna imagen (`inlineData`) se guarda jamás en el historial persistente (`stripInlineData` + `assertValid`). Las capturas y los recortes `zoom` se envían solo en el paso actual y se descartan de inmediato; `analyzeScreenStateless()` resume en máximo 3 líneas sin historial.
+* **Compresión y recorte inteligente:** `tomarCaptura()` genera capturas identificadas por UUID (`server/tmp/shots/<id>.jpg`, rotación de 30 archivos) limitadas a **1024 px** y **JPEG 75%**, recortando a la ventana enfocada de Yabai cuando se solicita o a la pantalla principal (`-D 1`).
+* **Filtro local `screenDiff` (`< 2%`):** compara hash SHA-256 y rejilla de luminancia `64×64`; si la pantalla cambió menos del `2%`, omite el envío de la imagen a Gemini.
+* **Monitor periódico inteligente (`/api/monitor/*`):** endpoints `GET /api/monitor/status` y `POST /api/monitor/start|pause|resume|run-now`. Espacia el intervalo progresivamente cuando no hay cambios (5m → 10m → 15m), se pausa tras 3 ciclos inactivos (`paused_idle`) y se reactiva automáticamente al detectar actividad del usuario.
+
+---
+
+## 🛡️ 6. Seguridad, Políticas, Kill Switch y Bitácora
+
+Consulta el detalle completo en [docs/SEGURIDAD.md](docs/SEGURIDAD.md) y el plan de validación en [docs/PRUEBAS-MANUALES.md](docs/PRUEBAS-MANUALES.md).
+
+* **Sesión y Rate-Limit:** cookie `mra_session` (`HttpOnly; SameSite=Strict; Secure`, expiración 12 h), validación de PIN con `crypto.timingSafeEqual` y bloqueo exponencial por IP / usuario Tailscale (`5` fallos → `60 s`, duplicando hasta `3600 s`).
+* **Motor de políticas (`config/policy.json`):** evalúa cada herramienta en orden (`deny` → `confirm` → `allow`):
+  * **Prohibido (`deny`):** gestores de contraseñas y llaveros (`denyBundleIds`), campos `AXSecureTextField` / `secure_field`, textos con patrones de credenciales/tarjetas (`denyTextPatterns`) y dominios de banca/pagos/cripto (`denyUrlPatterns`).
+  * **Confirmación de 2 pasos (`confirm`):** `ejecutar_comando_shell`, `cerrar_app`, `bloquear_mac`, atajos destructivos (`Cmd+Q`, `Cmd+Delete`, `Cmd+Opt+Esc`), escritura/atajos en `Terminal`, `iTerm2` o `System Settings`, y aplicaciones fuera de `allowedBundleIds`. El modal móvil muestra aplicación, motivo de política y cuenta regresiva de `120 s`.
+* **Kill Switch inmediato:**
+  * Botón rojo flotante **DETENER** en la UI móvil mientras el agente trabaja: un toque detiene la sesión actual (`POST /api/agent/stop`); mantener pulsado `0.8 s` activa la parada global creando `~/.mac-remote-ai/STOP` (reanudable con `POST /api/agent/resume-global`).
+  * Se revisa antes de cada llamada a Gemini y antes de cada acción, además de activarse automáticamente si se corta la conexión SSE (`POST /api/agent/run`).
+* **Bitácora (`logs/actions.jsonl`):** registra fecha, sesión parcial, paso, herramienta, argumentos truncados (enmascarando secretos como `[REDACTED]`), decisión de política, resultado e ID de captura.
+
+---
+
+## 🤖 7. Puente Confiable con Antigravity IDE
+
+* **`enviar_prompt_antigravity`:** activa `com.google.antigravity-ide` por *bundleId*, ejecuta `Cmd + ANTIGRAVITY_CHAT_SHORTCUT` y comprueba en el árbol AX que el foco esté realmente en un `AXTextArea` o `AXTextField` antes de pegar el texto (si no hay foco verificado, aborta sin pegar y devuelve captura de diagnóstico). Tras enviar, monitorea snapshots AX cada `1.5 s` hasta detectar estabilidad y devuelve una captura final.
+* **`leer_respuesta_antigravity`:** extrae los últimos `1500` caracteres del panel de chat de Antigravity IDE vía AX (accesible tanto desde el agente como desde el botón rápido **Leer Antigravity**).
