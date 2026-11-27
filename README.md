@@ -39,14 +39,18 @@ Edita `.env` con tus valores:
 
 ```env
 PORT=3000
+BIND_HOST=127.0.0.1
+COOKIE_SECURE=true
 GEMINI_API_KEY=AIzaSy...tu_clave_de_gemini
 GEMINI_MODEL=gemini-2.5-flash
-ACCESS_PIN=1234
+ACCESS_PIN=123456
 PROJECTS_BASE_DIR=/Users/tu_usuario/Projects
 ANTIGRAVITY_CHAT_SHORTCUT=l
 ```
 
-* **`ACCESS_PIN`**: PIN numérico que solicitará la aplicación en tu celular para autorizar el acceso.
+* **`ACCESS_PIN`**: PIN numérico de 6 a 10 dígitos que solicitará la aplicación en tu celular para autorizar el acceso (el servidor no arrancará sin un PIN válido).
+* **`BIND_HOST`**: Dirección de escucha del servidor (`127.0.0.1` recomendado para publicar únicamente vía Tailscale Serve; `0.0.0.0` solo para pruebas temporales en LAN local).
+* **`COOKIE_SECURE`**: En `true` (por defecto) exige HTTPS para enviar la cookie de sesión. Usa `false` únicamente durante pruebas locales HTTP en tu LAN.
 * **`ANTIGRAVITY_CHAT_SHORTCUT`**: La tecla de acceso rápido configurada en macOS para abrir el chat de Antigravity (`Cmd + <tecla>`), por defecto `l`.
 
 ---
@@ -78,18 +82,34 @@ npm run dev
 
 ## 📱 4. Conexión desde el Smartphone con Tailscale
 
+### Opción recomendada (Producción con HTTPS vía Tailscale Serve)
+El servidor escucha por defecto únicamente en `127.0.0.1:3000` para no quedar expuesto en redes Wi-Fi públicas o locales.
+
 1. Abre la app de **Tailscale** en tu Mac y en tu teléfono, y asegúrate de que ambos estén conectados a tu red privada ("tailnet").
-2. Copia la dirección IP de Tailscale de tu Mac (empieza por `100.x.x.x`).
-3. En el navegador de tu celular (Safari o Chrome), ingresa a:
-   ```text
-   http://100.x.x.x:3000
+2. En tu Mac, publica el servidor local con certificado HTTPS automático usando Tailscale Serve:
+   ```bash
+   tailscale serve --bg --https=443 http://127.0.0.1:3000
    ```
-4. Ingresa el **PIN** configurado en `.env` en el teclado numérico en pantalla.
-5. *(Opcional)* En Safari en iOS, pulsa el botón **Compartir > Agregar a pantalla de inicio** para instalarla como app nativa a pantalla completa.
+3. En el navegador de tu celular (Safari o Chrome), ingresa a la URL HTTPS asignada a tu Mac:
+   ```text
+   https://<nombre-mac>.<tailnet>.ts.net
+   ```
+4. Ingresa el **PIN** (6 a 10 dígitos) configurado en `.env` en el teclado numérico en pantalla.
+5. *(Opcional)* En Safari en iOS, pulsa el botón **Compartir > Agregar a pantalla de inicio** (o en Chrome Android **Instalar app**) para usarla a pantalla completa.
+
+### Pruebas temporales en LAN local (HTTP)
+Si necesitas probar en tu red Wi-Fi local sin HTTPS, configura explícitamente en `.env`:
+
+```env
+BIND_HOST=0.0.0.0
+COOKIE_SECURE=false
+```
+
+Reinicia el servidor e ingresa desde tu celular a `http://<IP-LAN-de-tu-Mac>:3000`. Al terminar las pruebas, restaura `BIND_HOST=127.0.0.1` y `COOKIE_SECURE=true` para no exponer el servicio en redes compartidas ni enviar cookies sin cifrado.
 
 ---
 
 ## 🛡️ Seguridad y Confirmación de 2 Pasos
 
-* **Protección de API:** Cada petición a `/api/*` requiere el header `x-access-pin`. Si se cometen 5 intentos fallidos consecutivos, la IP es bloqueada por 60 segundos.
+* **Sesión por Cookie y Protección de API:** El inicio de sesión en `POST /api/login` compara el PIN en tiempo constante (`crypto.timingSafeEqual`) y emite una cookie `mra_session` (`HttpOnly; SameSite=Strict; Secure`) válida por 12 horas. Cada petición a `/api/*` valida dicha cookie. Tras 5 intentos fallidos consecutivos, la IP (o usuario de Tailscale) se bloquea con backoff exponencial (60 s iniciales, duplicándose en cada bloqueo hasta un máximo de 1 hora).
 * **Confirmación de Acciones Sensibles:** Comandos como ejecución de scripts shell (`ejecutar_comando_shell`), cerrar aplicaciones (`cerrar_app`) o suspender/bloquear la Mac (`bloquear_mac`) se pausan automáticamente y muestran un modal en tu celular con los detalles exactos para que pulses **"Aprobar y Ejecutar"** antes de realizarse.

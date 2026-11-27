@@ -1,13 +1,17 @@
 // server/index.js
 import express from 'express';
-import cors from 'cors';
 import dotenv from 'dotenv';
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 
-import { verifyPin } from './auth.js';
+import {
+  loginHandler,
+  requireSession,
+  logoutHandler,
+  authConfigHandler
+} from './auth.js';
 import * as macBridge from './macBridge.js';
 import * as yabaiBridge from './yabaiBridge.js';
 import * as geminiAgent from './geminiAgent.js';
@@ -20,18 +24,37 @@ import {
 
 dotenv.config();
 
+if (!process.env.ACCESS_PIN || !/^\d{6,10}$/.test(process.env.ACCESS_PIN)) {
+  console.error(
+    '❌ Error de configuración: ACCESS_PIN es obligatorio y debe contener entre 6 y 10 dígitos numéricos.'
+  );
+  process.exit(1);
+}
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = process.env.PORT || 3000;
-const BIND_HOST = process.env.BIND_HOST || '0.0.0.0';
+const BIND_HOST = process.env.BIND_HOST || '127.0.0.1';
 const screenPath = path.join(__dirname, 'tmp', 'screen.jpg');
 
-app.use(cors());
+// Cabeceras de seguridad en todas las respuestas
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  next();
+});
+
 app.use(express.json());
 
-// Proteger todas las rutas de la API con validación de PIN
-app.use('/api', verifyPin);
+// Endpoints públicos de autenticación
+app.post('/api/login', loginHandler);
+app.get('/api/auth/config', authConfigHandler);
+
+// Proteger el resto de rutas /api con sesión por cookie HttpOnly
+app.use('/api', requireSession);
+app.post('/api/logout', logoutHandler);
 
 /**
  * GET /api/health
@@ -276,8 +299,10 @@ app.listen(PORT, BIND_HOST, () => {
     .map((iface) => iface.address);
 
   console.log(`🚀 Mac Remote AI Control Center activo en http://${BIND_HOST}:${PORT}`);
-  if (lanIps.length > 0 && BIND_HOST === '0.0.0.0') {
+  if (BIND_HOST === '127.0.0.1') {
+    console.log(`🔒 Publica de forma segura vía Tailscale Serve: tailscale serve --bg --https=443 http://127.0.0.1:${PORT}`);
+  } else if (lanIps.length > 0 && BIND_HOST === '0.0.0.0') {
     console.log(`📡 Red local (misma Wi-Fi): ${lanIps.map((ip) => `http://${ip}:${PORT}`).join('  |  ')}`);
   }
-  console.log('🔒 Protección por PIN activa. Yabai + Visión stateless habilitados.');
+  console.log('🛡️ Sesión por cookie HttpOnly + rate-limit exponencial activos. Yabai + Visión stateless habilitados.');
 });

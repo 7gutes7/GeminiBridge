@@ -6,7 +6,6 @@ import { ScreenViewer } from './ScreenViewer.jsx';
 export function ChatFeed({
   messages,
   loading,
-  pin,
   screenSize,
   onTapClick,
   onRefreshScreenshot
@@ -51,7 +50,6 @@ export function ChatFeed({
         <MessageBubble
           key={msg.id}
           msg={msg}
-          pin={pin}
           screenSize={screenSize}
           onTapClick={onTapClick}
           onRefreshScreenshot={onRefreshScreenshot}
@@ -72,7 +70,7 @@ export function ChatFeed({
   );
 }
 
-function MessageBubble({ msg, pin, screenSize, onTapClick, onRefreshScreenshot }) {
+function MessageBubble({ msg, screenSize, onTapClick, onRefreshScreenshot }) {
   const isUser = msg.role === 'user';
   const isSystem = msg.role === 'system';
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -85,7 +83,6 @@ function MessageBubble({ msg, pin, screenSize, onTapClick, onRefreshScreenshot }
           {msg.image && (
             <ScreenViewer
               imageUrl={msg.image}
-              pin={pin}
               screenSize={screenSize}
               inline={true}
               onTapClick={onTapClick}
@@ -126,7 +123,6 @@ function MessageBubble({ msg, pin, screenSize, onTapClick, onRefreshScreenshot }
         {msg.image && (
           <ScreenViewer
             imageUrl={msg.image}
-            pin={pin}
             screenSize={msg.screenSize || screenSize}
             inline={true}
             onTapClick={onTapClick}

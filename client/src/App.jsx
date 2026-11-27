@@ -11,7 +11,6 @@ import { AppsDrawer } from './components/AppsDrawer.jsx';
 
 export default function App() {
   const {
-    pin,
     isAuthenticated,
     isOnline,
     healthData,
@@ -90,7 +89,6 @@ export default function App() {
       <ChatFeed
         messages={messages}
         loading={loading}
-        pin={pin}
         screenSize={screenSize}
         onTapClick={handleTapClick}
         onRefreshScreenshot={takeInstantScreenshot}
@@ -138,7 +136,6 @@ export default function App() {
         isOpen={isAppsOpen}
         onClose={() => setIsAppsOpen(false)}
         onSelectApp={handleSelectApp}
-        pin={pin}
         disabled={loading || !isOnline}
       />
     </div>

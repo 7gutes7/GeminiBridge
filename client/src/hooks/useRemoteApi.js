@@ -1,8 +1,7 @@
 // client/src/hooks/useRemoteApi.js
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 
 export function useRemoteApi() {
-  const [pin, setPinState] = useState(() => sessionStorage.getItem('mac_remote_pin') || '');
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isOnline, setIsOnline] = useState(false);
   const [healthData, setHealthData] = useState(null);
@@ -13,32 +12,17 @@ export function useRemoteApi() {
   const [latestScreenshotUrl, setLatestScreenshotUrl] = useState(null);
   const [errorMsg, setErrorMsg] = useState(null);
 
-  const pinRef = useRef(pin);
-  useEffect(() => {
-    pinRef.current = pin;
-  }, [pin]);
-
-  // Headers con PIN
   const getHeaders = useCallback(() => {
     return {
-      'Content-Type': 'application/json',
-      'x-access-pin': pinRef.current
+      'Content-Type': 'application/json'
     };
   }, []);
 
-  // Polling de salud a /api/health
-  const checkHealth = useCallback(async (currentPin = pinRef.current) => {
-    if (!currentPin) {
-      setIsAuthenticated(false);
-      setIsOnline(false);
-      return false;
-    }
-
+  // Polling de salud a /api/health (detecta si ya existe cookie de sesión válida)
+  const checkHealth = useCallback(async () => {
     try {
       const res = await fetch('/api/health', {
-        headers: {
-          'x-access-pin': currentPin
-        }
+        credentials: 'same-origin'
       });
 
       if (res.ok) {
@@ -48,29 +32,29 @@ export function useRemoteApi() {
         setIsAuthenticated(true);
         setErrorMsg(null);
         return true;
-      } else {
-        const err = await res.json().catch(() => ({}));
-        setIsOnline(false);
-        if (res.status === 401 || res.status === 429) {
-          setIsAuthenticated(false);
-          setErrorMsg(err.error || 'PIN incorrecto o acceso bloqueado.');
-        }
-        return false;
       }
+
+      setIsOnline(false);
+      if (res.status === 401 || res.status === 429) {
+        setIsAuthenticated(false);
+        if (res.status === 429) {
+          const err = await res.json().catch(() => ({}));
+          setErrorMsg(err.error || 'Demasiados intentos fallidos. Acceso bloqueado temporalmente.');
+        }
+      }
+      return false;
     } catch {
       setIsOnline(false);
       return false;
     }
   }, []);
 
-  // Verificar PIN al cargar
+  // Verificar sesión activa al montar
   useEffect(() => {
-    if (pin) {
-      checkHealth(pin);
-    }
-  }, [pin, checkHealth]);
+    checkHealth();
+  }, [checkHealth]);
 
-  // Intervalo de polling cada 15 segundos
+  // Intervalo de polling cada 15 segundos mientras hay sesión activa
   useEffect(() => {
     if (!isAuthenticated) return;
     const interval = setInterval(() => {
@@ -79,26 +63,53 @@ export function useRemoteApi() {
     return () => clearInterval(interval);
   }, [isAuthenticated, checkHealth]);
 
-  // Guardar PIN
+  // Iniciar sesión con PIN vía POST /api/login (recibe cookie HttpOnly)
   const loginWithPin = async (inputPin) => {
     setErrorMsg(null);
     setLoading(true);
-    const valid = await checkHealth(inputPin);
-    setLoading(false);
-    if (valid) {
-      sessionStorage.setItem('mac_remote_pin', inputPin);
-      setPinState(inputPin);
+    try {
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: getHeaders(),
+        body: JSON.stringify({ pin: inputPin })
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setIsAuthenticated(false);
+        setErrorMsg(err.error || 'PIN incorrecto o acceso bloqueado.');
+        return false;
+      }
+
+      await checkHealth();
+      setIsAuthenticated(true);
       return true;
+    } catch {
+      setErrorMsg('No se pudo conectar con el servidor.');
+      return false;
+    } finally {
+      setLoading(false);
     }
-    return false;
   };
 
-  // Cerrar sesión
-  const logout = () => {
-    sessionStorage.removeItem('mac_remote_pin');
-    setPinState('');
-    setIsAuthenticated(false);
-    setMessages([]);
+  // Cerrar sesión vía POST /api/logout
+  const logout = async () => {
+    try {
+      await fetch('/api/logout', {
+        method: 'POST',
+        credentials: 'same-origin'
+      });
+    } catch (err) {
+      console.error('Error al cerrar sesión:', err);
+    } finally {
+      setIsAuthenticated(false);
+      setIsOnline(false);
+      setHealthData(null);
+      setMessages([]);
+      setPendingConfirmation(null);
+      setErrorMsg(null);
+    }
   };
 
   // Enviar mensaje a Gemini (/api/chat)
@@ -120,9 +131,15 @@ export function useRemoteApi() {
     try {
       const res = await fetch('/api/chat', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: getHeaders(),
         body: JSON.stringify({ message: userText })
       });
+
+      if (res.status === 401) {
+        setIsAuthenticated(false);
+        return;
+      }
 
       const data = await res.json();
 
@@ -171,9 +188,15 @@ export function useRemoteApi() {
       setLoading(true);
       const res = await fetch('/api/action', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: getHeaders(),
         body: JSON.stringify({ tool, args })
       });
+
+      if (res.status === 401) {
+        setIsAuthenticated(false);
+        return null;
+      }
 
       const data = await res.json();
 
@@ -220,9 +243,15 @@ export function useRemoteApi() {
       setLoading(true);
       const res = await fetch('/api/confirm', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: getHeaders(),
         body: JSON.stringify({ actionId, approved })
       });
+
+      if (res.status === 401) {
+        setIsAuthenticated(false);
+        return null;
+      }
 
       const data = await res.json();
       setPendingConfirmation(null);
@@ -269,10 +298,15 @@ export function useRemoteApi() {
   // Reiniciar historial (/api/chat/reset)
   const clearChat = async () => {
     try {
-      await fetch('/api/chat/reset', {
+      const res = await fetch('/api/chat/reset', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: getHeaders()
       });
+      if (res.status === 401) {
+        setIsAuthenticated(false);
+        return;
+      }
       setMessages([]);
     } catch (err) {
       console.error('Error al reiniciar chat:', err);
@@ -285,7 +319,6 @@ export function useRemoteApi() {
   };
 
   return {
-    pin,
     isAuthenticated,
     isOnline,
     healthData,

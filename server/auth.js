@@ -1,53 +1,166 @@
 // server/auth.js
+import crypto from 'node:crypto';
+import {
+  createSession,
+  isValidSession,
+  destroySession,
+  parseCookies
+} from './session.js';
+
+const COOKIE_NAME = 'mra_session';
+const SESSION_MAX_AGE_SECONDS = 12 * 60 * 60; // 43200 s (12 h)
+const MAX_FAILS = 5;
+const BASE_BLOCK_SECONDS = 60;
+const MAX_BLOCK_SECONDS = 3600;
+
 const failedAttempts = new Map();
 
-/**
- * Middleware de autenticación por PIN y rate limiting.
- * Valida el PIN contra process.env.ACCESS_PIN.
- * Bloquea la IP por 60 segundos si falla 5 veces consecutivas.
- */
-export function verifyPin(req, res, next) {
-  const clientIp = req.ip || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
-  const now = Date.now();
-  const attemptRecord = failedAttempts.get(clientIp) || { count: 0, blockedUntil: 0 };
+function getClientKey(req) {
+  const remoteAddr = req.socket?.remoteAddress || 'unknown';
+  const isLoopback =
+    remoteAddr === '127.0.0.1' ||
+    remoteAddr === '::1' ||
+    remoteAddr === '::ffff:127.0.0.1';
+  const tsUser = req.headers['tailscale-user-login'];
 
-  // Comprobar si la IP está bloqueada
-  if (attemptRecord.blockedUntil > now) {
-    const secondsRemaining = Math.ceil((attemptRecord.blockedUntil - now) / 1000);
+  if (isLoopback && typeof tsUser === 'string' && tsUser.trim().length > 0) {
+    return `tailscale:${tsUser.trim()}`;
+  }
+
+  return remoteAddr;
+}
+
+function isCookieSecure(req) {
+  return Boolean(req.secure || process.env.COOKIE_SECURE !== 'false');
+}
+
+function buildSessionCookie(req, value, maxAgeSeconds) {
+  const parts = [
+    `${COOKIE_NAME}=${value}`,
+    'HttpOnly',
+    'SameSite=Strict',
+    'Path=/',
+    `Max-Age=${maxAgeSeconds}`
+  ];
+  if (isCookieSecure(req)) {
+    parts.push('Secure');
+  }
+  return parts.join('; ');
+}
+
+function verifyPinConstantTime(providedPin, expectedPin) {
+  if (
+    (typeof providedPin !== 'string' && typeof providedPin !== 'number') ||
+    typeof expectedPin !== 'string' ||
+    expectedPin.length === 0
+  ) {
+    return false;
+  }
+
+  const providedBuf = Buffer.from(String(providedPin), 'utf8');
+  const expectedBuf = Buffer.from(expectedPin, 'utf8');
+
+  if (providedBuf.length !== expectedBuf.length) {
+    return false;
+  }
+
+  return crypto.timingSafeEqual(providedBuf, expectedBuf);
+}
+
+/**
+ * POST /api/login
+ * Valida el PIN en tiempo constante, aplica backoff exponencial por IP/usuario Tailscale
+ * y emite cookie de sesión HttpOnly + SameSite=Strict (+ Secure según entorno).
+ */
+export function loginHandler(req, res) {
+  const clientKey = getClientKey(req);
+  const now = Date.now();
+  const record = failedAttempts.get(clientKey) || {
+    count: 0,
+    lockouts: 0,
+    blockedUntil: 0
+  };
+
+  if (record.blockedUntil > now) {
+    const secondsRemaining = Math.ceil((record.blockedUntil - now) / 1000);
+    res.setHeader('Retry-After', String(secondsRemaining));
     return res.status(429).json({
       error: `Demasiados intentos fallidos. Acceso bloqueado por ${secondsRemaining} segundos.`,
       retryAfter: secondsRemaining
     });
   }
 
-  // Obtener PIN desde header 'x-access-pin' o parámetro de consulta 'pin'
-  const providedPin = req.headers['x-access-pin'] || req.query.pin;
-  const expectedPin = process.env.ACCESS_PIN || '1234';
+  const providedPin = req.body?.pin;
+  const expectedPin = process.env.ACCESS_PIN;
 
-  if (!providedPin) {
-    return res.status(401).json({ error: 'PIN de acceso requerido en x-access-pin' });
-  }
+  if (!verifyPinConstantTime(providedPin, expectedPin)) {
+    record.count += 1;
 
-  if (String(providedPin) !== String(expectedPin)) {
-    attemptRecord.count += 1;
-    if (attemptRecord.count >= 5) {
-      attemptRecord.blockedUntil = now + 60000; // 60 segundos de bloqueo
-      attemptRecord.count = 0;
-      failedAttempts.set(clientIp, attemptRecord);
+    if (record.count >= MAX_FAILS) {
+      const blockSeconds = Math.min(
+        MAX_BLOCK_SECONDS,
+        BASE_BLOCK_SECONDS * (2 ** record.lockouts)
+      );
+      record.lockouts += 1;
+      record.count = 0;
+      record.blockedUntil = now + blockSeconds * 1000;
+      failedAttempts.set(clientKey, record);
+
+      res.setHeader('Retry-After', String(blockSeconds));
       return res.status(429).json({
-        error: 'Demasiados intentos fallidos. Tu IP ha sido bloqueada temporalmente por 60 segundos.',
-        retryAfter: 60
+        error: `Demasiados intentos fallidos. Acceso bloqueado por ${blockSeconds} segundos.`,
+        retryAfter: blockSeconds
       });
     }
 
-    failedAttempts.set(clientIp, attemptRecord);
+    failedAttempts.set(clientKey, record);
     return res.status(401).json({
       error: 'PIN de acceso incorrecto.',
-      attemptsLeft: 5 - attemptRecord.count
+      attemptsLeft: MAX_FAILS - record.count
     });
   }
 
-  // PIN correcto: restablecer contador de fallos
-  failedAttempts.delete(clientIp);
+  // Login exitoso: único punto donde se reinicia el contador y bloqueos previos
+  failedAttempts.delete(clientKey);
+  const token = createSession();
+  res.setHeader('Set-Cookie', buildSessionCookie(req, token, SESSION_MAX_AGE_SECONDS));
+  return res.json({ ok: true });
+}
+
+/**
+ * Middleware que exige una cookie mra_session válida en rutas /api protegidas.
+ */
+export function requireSession(req, res, next) {
+  const cookies = parseCookies(req.headers.cookie);
+  const token = cookies[COOKIE_NAME];
+
+  if (!isValidSession(token)) {
+    return res.status(401).json({ error: 'Sesión requerida' });
+  }
+
+  req.sessionId = token;
   next();
+}
+
+/**
+ * POST /api/logout
+ * Destruye la sesión actual y expira la cookie en el navegador.
+ */
+export function logoutHandler(req, res) {
+  const cookies = parseCookies(req.headers.cookie);
+  const token = cookies[COOKIE_NAME];
+  if (token) {
+    destroySession(token);
+  }
+
+  res.setHeader('Set-Cookie', buildSessionCookie(req, '', 0));
+  return res.json({ ok: true });
+}
+
+/**
+ * GET /api/auth/config
+ * Expone únicamente la longitud esperada del PIN para configurar el teclado numérico.
+ */
+export function authConfigHandler(req, res) {
+  return res.json({ pinLength: process.env.ACCESS_PIN.length });
 }

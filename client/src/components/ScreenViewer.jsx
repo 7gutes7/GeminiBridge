@@ -5,7 +5,6 @@ import { Maximize2, X, MousePointer, RefreshCw, ZoomIn, ZoomOut } from 'lucide-r
 export function ScreenViewer({
   imageUrl,
   screenSize = { width: 1440, height: 900 },
-  pin,
   onTapClick,
   onRefresh,
   inline = false
@@ -18,11 +17,6 @@ export function ScreenViewer({
   const imgRef = useRef(null);
 
   if (!imageUrl) return null;
-
-  // Asegurar que la URL incluya el PIN para autorización
-  const authenticatedUrl = imageUrl.includes('pin=')
-    ? imageUrl
-    : `${imageUrl}${imageUrl.includes('?') ? '&' : '?'}pin=${encodeURIComponent(pin || '')}`;
 
   const handleImageClick = (e) => {
     if (!tapToClick || !imgRef.current) return;
@@ -78,7 +72,7 @@ export function ScreenViewer({
     return (
       <div className="relative mt-2.5 rounded-2xl overflow-hidden glass-card group border border-white/10 shadow-lg">
         <img
-          src={authenticatedUrl}
+          src={imageUrl}
           alt="Captura de Mac"
           className="w-full h-auto max-h-56 object-cover cursor-pointer transition-transform duration-300 group-hover:scale-[1.01]"
           onClick={() => setIsOpen(true)}
@@ -99,7 +93,7 @@ export function ScreenViewer({
 
         {isOpen && (
           <FullScreenModal
-            authenticatedUrl={authenticatedUrl}
+            imageUrl={imageUrl}
             screenSize={screenSize}
             tapToClick={tapToClick}
             setTapToClick={setTapToClick}
@@ -129,7 +123,7 @@ export function ScreenViewer({
 
       {isOpen && (
         <FullScreenModal
-          authenticatedUrl={authenticatedUrl}
+          imageUrl={imageUrl}
           screenSize={screenSize}
           tapToClick={tapToClick}
           setTapToClick={setTapToClick}
@@ -148,7 +142,7 @@ export function ScreenViewer({
 }
 
 function FullScreenModal({
-  authenticatedUrl,
+  imageUrl,
   screenSize,
   tapToClick,
   setTapToClick,
@@ -235,7 +229,7 @@ function FullScreenModal({
         >
           <img
             ref={imgRef}
-            src={authenticatedUrl}
+            src={imageUrl}
             alt="Pantalla completa interactiva"
             onClick={handleImageClick}
             className={`max-w-[95vw] max-h-[82vh] object-contain rounded-lg shadow-2xl transition-all ${

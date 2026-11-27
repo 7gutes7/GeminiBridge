@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { LayoutGrid, Search, X, AppWindow, RefreshCw, Loader2, Sparkles } from 'lucide-react';
 
-export function AppsDrawer({ isOpen, onClose, onSelectApp, pin, disabled }) {
+export function AppsDrawer({ isOpen, onClose, onSelectApp, disabled }) {
   const [apps, setApps] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -14,9 +14,7 @@ export function AppsDrawer({ isOpen, onClose, onSelectApp, pin, disabled }) {
     setError(null);
     try {
       const res = await fetch('/api/apps', {
-        headers: {
-          'x-access-pin': pin || ''
-        }
+        credentials: 'same-origin'
       });
 
       if (!res.ok) {

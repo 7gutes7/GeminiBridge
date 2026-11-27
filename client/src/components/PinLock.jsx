@@ -1,18 +1,38 @@
 // client/src/components/PinLock.jsx
-import React, { useState } from 'react';
-import { Lock, Delete, ShieldAlert, Cpu } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Delete, ShieldAlert, Cpu } from 'lucide-react';
 
 export function PinLock({ onUnlock, errorMsg, loading }) {
   const [pinInput, setPinInput] = useState('');
+  const [pinLength, setPinLength] = useState(6);
 
-  const handleDigit = (digit) => {
-    if (loading) return;
-    if (pinInput.length < 8) {
-      const nextPin = pinInput + digit;
-      setPinInput(nextPin);
-      if (nextPin.length === 4) {
-        // Enviar automáticamente con 4 dígitos
-        onUnlock(nextPin);
+  useEffect(() => {
+    let active = true;
+    fetch('/api/auth/config', { credentials: 'same-origin' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        const len = Number(data.pinLength);
+        if (Number.isInteger(len) && len >= 6 && len <= 10) {
+          setPinLength(len);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleDigit = async (digit) => {
+    if (loading || pinInput.length >= pinLength) return;
+    const nextPin = pinInput + digit;
+    setPinInput(nextPin);
+
+    if (nextPin.length === pinLength) {
+      const ok = await onUnlock(nextPin);
+      if (!ok) {
+        setPinInput('');
       }
     }
   };
@@ -25,13 +45,6 @@ export function PinLock({ onUnlock, errorMsg, loading }) {
   const handleClear = () => {
     if (loading) return;
     setPinInput('');
-  };
-
-  const handleSubmit = (e) => {
-    e?.preventDefault();
-    if (pinInput.length > 0 && !loading) {
-      onUnlock(pinInput);
-    }
   };
 
   return (
@@ -47,12 +60,12 @@ export function PinLock({ onUnlock, errorMsg, loading }) {
           Mac Remote AI
         </h1>
         <p className="text-xs text-neutral-400 mb-6 text-center">
-          Ingresa el PIN de seguridad configurado en <span className="font-mono text-neutral-300">.env</span>
+          Ingresa el PIN de seguridad de {pinLength} dígitos configurado en <span className="font-mono text-neutral-300">.env</span>
         </p>
 
         {/* Indicadores de PIN (círculos) */}
         <div className="flex items-center justify-center gap-3 mb-8">
-          {[0, 1, 2, 3].map((idx) => {
+          {Array.from({ length: pinLength }).map((_, idx) => {
             const isFilled = pinInput.length > idx;
             return (
               <div
@@ -82,6 +95,7 @@ export function PinLock({ onUnlock, errorMsg, loading }) {
               key={num}
               onClick={() => handleDigit(num.toString())}
               disabled={loading}
+              aria-label={`Dígito ${num}`}
               className="h-16 rounded-2xl glass-pill flex items-center justify-center text-2xl font-semibold text-white active:scale-95 transition-transform"
             >
               {num}
@@ -92,6 +106,7 @@ export function PinLock({ onUnlock, errorMsg, loading }) {
           <button
             onClick={handleClear}
             disabled={loading || pinInput.length === 0}
+            aria-label="Limpiar PIN"
             className="h-16 rounded-2xl glass-pill flex items-center justify-center text-xs font-medium text-neutral-400 hover:text-white active:scale-95 transition"
           >
             Limpiar
@@ -101,6 +116,7 @@ export function PinLock({ onUnlock, errorMsg, loading }) {
           <button
             onClick={() => handleDigit('0')}
             disabled={loading}
+            aria-label="Dígito 0"
             className="h-16 rounded-2xl glass-pill flex items-center justify-center text-2xl font-semibold text-white active:scale-95 transition-transform"
           >
             0
@@ -110,23 +126,12 @@ export function PinLock({ onUnlock, errorMsg, loading }) {
           <button
             onClick={handleDelete}
             disabled={loading || pinInput.length === 0}
+            aria-label="Borrar último dígito"
             className="h-16 rounded-2xl glass-pill flex items-center justify-center text-neutral-300 hover:text-white active:scale-95 transition"
           >
             <Delete className="w-6 h-6" />
           </button>
         </div>
-
-        {/* Botón Entrar si el PIN tiene más de 4 dígitos */}
-        {pinInput.length >= 4 && (
-          <button
-            onClick={handleSubmit}
-            disabled={loading}
-            className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-medium text-sm flex items-center justify-center gap-2 shadow-lg shadow-blue-500/25 active:scale-[0.98] transition"
-          >
-            <Lock className="w-4 h-4" />
-            <span>{loading ? 'Verificando...' : 'Desbloquear'}</span>
-          </button>
-        )}
       </div>
     </div>
   );
