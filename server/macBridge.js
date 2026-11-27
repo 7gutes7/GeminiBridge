@@ -1,0 +1,498 @@
+// server/macBridge.js
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import path from 'node:path';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { getFocusedWindow } from './yabaiBridge.js';
+
+const execFileAsync = promisify(execFile);
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const tmpDir = path.join(__dirname, 'tmp');
+
+// Asegurar directorio temporal
+if (!fs.existsSync(tmpDir)) {
+  fs.mkdirSync(tmpDir, { recursive: true });
+}
+
+// Caché de ruta de cliclick
+let cliclickPathCache = null;
+
+/**
+ * Lista las aplicaciones instaladas en macOS leyendo /Applications y /System/Applications.
+ * Filtra solo archivos .app, elimina la extensión, quita duplicados y ordena alfabéticamente.
+ */
+export async function listarApps() {
+  const dirs = ['/Applications', '/System/Applications'];
+  const appSet = new Set();
+
+  for (const dir of dirs) {
+    try {
+      const files = await fs.promises.readdir(dir);
+      for (const file of files) {
+        if (file.endsWith('.app')) {
+          appSet.add(file.slice(0, -4));
+        }
+      }
+    } catch {
+      // Continuar silenciosamente si una ruta no está disponible
+    }
+  }
+
+  return Array.from(appSet).sort((a, b) =>
+    a.localeCompare(b, undefined, { sensitivity: 'base' })
+  );
+}
+
+/**
+ * Comprueba si cliclick está disponible en el sistema.
+ */
+export async function isCliclickAvailable() {
+  if (cliclickPathCache) return true;
+  const candidates = [
+    '/opt/homebrew/bin/cliclick',
+    '/usr/local/bin/cliclick',
+    '/usr/bin/cliclick'
+  ];
+
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      cliclickPathCache = candidate;
+      return true;
+    }
+  }
+
+  try {
+    const { stdout } = await execFileAsync('/usr/bin/which', ['cliclick']);
+    const resolved = stdout.trim();
+    if (resolved && fs.existsSync(resolved)) {
+      cliclickPathCache = resolved;
+      return true;
+    }
+  } catch {
+    // No instalado
+  }
+
+  return false;
+}
+
+/**
+ * Abre una aplicación en macOS.
+ */
+export async function abrirApp(nombre) {
+  try {
+    await execFileAsync('/usr/bin/open', ['-a', nombre]);
+    return { ok: true, output: `Aplicación "${nombre}" abierta correctamente.` };
+  } catch (error) {
+    return { ok: false, output: `Error al abrir app "${nombre}": ${error.message}` };
+  }
+}
+
+/**
+ * Enfoca (trae al frente) una aplicación usando AppleScript.
+ */
+export async function enfocarApp(nombre) {
+  try {
+    const script = `tell application "${nombre.replace(/"/g, '\\"')}" to activate`;
+    await execFileAsync('/usr/bin/osascript', ['-e', script]);
+    return { ok: true, output: `Aplicación "${nombre}" enfocada.` };
+  } catch (error) {
+    return { ok: false, output: `Error al enfocar app "${nombre}": ${error.message}` };
+  }
+}
+
+/**
+ * Cierra una aplicación en macOS.
+ */
+export async function cerrarApp(nombre) {
+  try {
+    const script = `tell application "${nombre.replace(/"/g, '\\"')}" to quit`;
+    await execFileAsync('/usr/bin/osascript', ['-e', script]);
+    return { ok: true, output: `Aplicación "${nombre}" cerrada.` };
+  } catch (error) {
+    return { ok: false, output: `Error al cerrar app "${nombre}": ${error.message}` };
+  }
+}
+
+/**
+ * Bloquea la pantalla de macOS.
+ */
+export async function bloquearMac() {
+  try {
+    // Atajo estándar de bloqueo en macOS (Cmd + Ctrl + Q) y suspender pantalla
+    const script = 'tell application "System Events" to key code 12 using {control down, command down}';
+    await execFileAsync('/usr/bin/osascript', ['-e', script]);
+    await execFileAsync('/usr/bin/pmset', ['displaysleepnow']);
+    return { ok: true, output: 'Mac bloqueada correctamente.' };
+  } catch (error) {
+    return { ok: false, output: `Error al bloquear Mac: ${error.message}` };
+  }
+}
+
+/**
+ * Escribe texto confiablemente usando pbcopy + Cmd+V para soportar acentos, ñ, y código.
+ */
+export async function escribirTexto(texto, presionarEnter = false) {
+  return new Promise((resolve) => {
+    try {
+      const pbcopy = execFile('/usr/bin/pbcopy', [], (err) => {
+        if (err) {
+          return resolve({ ok: false, output: `Error al copiar al portapapeles: ${err.message}` });
+        }
+
+        // Simular Cmd + V
+        const pasteScript = 'tell application "System Events" to keystroke "v" using command down';
+        execFile('/usr/bin/osascript', ['-e', pasteScript], async (pasteErr) => {
+          if (pasteErr) {
+            return resolve({ ok: false, output: `Error al pegar texto con Cmd+V: ${pasteErr.message}` });
+          }
+
+          if (presionarEnter) {
+            await new Promise((r) => setTimeout(r, 150));
+            const enterScript = 'tell application "System Events" to key code 36';
+            execFile('/usr/bin/osascript', ['-e', enterScript], (enterErr) => {
+              if (enterErr) {
+                return resolve({ ok: false, output: `Error al presionar Enter: ${enterErr.message}` });
+              }
+              resolve({ ok: true, output: `Texto escrito (${texto.length} caracteres) con Enter.` });
+            });
+          } else {
+            resolve({ ok: true, output: `Texto escrito (${texto.length} caracteres).` });
+          }
+        });
+      });
+
+      // Pasar texto por stdin para garantizar codificación UTF-8 pura
+      pbcopy.stdin.write(texto, 'utf8');
+      pbcopy.stdin.end();
+    } catch (e) {
+      resolve({ ok: false, output: `Error en escribirTexto: ${e.message}` });
+    }
+  });
+}
+
+/**
+ * Ejecuta atajos de teclado en macOS.
+ */
+export async function atajoTeclado(tecla, modificadores = []) {
+  try {
+    const modMap = {
+      command: 'command down',
+      cmd: 'command down',
+      shift: 'shift down',
+      option: 'option down',
+      alt: 'option down',
+      control: 'control down',
+      ctrl: 'control down'
+    };
+
+    const parsedMods = modificadores
+      .map((m) => modMap[m.toLowerCase()])
+      .filter(Boolean);
+
+    const modsClause = parsedMods.length > 0 ? ` using {${parsedMods.join(', ')}}` : '';
+
+    const specialKeyCodes = {
+      return: 36,
+      enter: 36,
+      escape: 53,
+      esc: 53,
+      tab: 48,
+      space: 49,
+      espacio: 49,
+      delete: 51,
+      backspace: 51,
+      up: 126,
+      down: 125,
+      left: 123,
+      right: 124
+    };
+
+    const lowerKey = String(tecla).toLowerCase();
+    let script = '';
+
+    if (specialKeyCodes[lowerKey] !== undefined) {
+      script = `tell application "System Events" to key code ${specialKeyCodes[lowerKey]}${modsClause}`;
+    } else {
+      const sanitizedKey = String(tecla).replace(/"/g, '\\"');
+      script = `tell application "System Events" to keystroke "${sanitizedKey}"${modsClause}`;
+    }
+
+    await execFileAsync('/usr/bin/osascript', ['-e', script]);
+    return { ok: true, output: `Atajo ejecutado: ${tecla} [${modificadores.join('+')}]` };
+  } catch (error) {
+    return { ok: false, output: `Error en atajo de teclado: ${error.message}` };
+  }
+}
+
+/**
+ * Hace clic en coordenadas específicas de pantalla usando cliclick.
+ * Soporta coordenadas normalizadas (xNorm e yNorm de 0 a 1000) o coordenadas directas en píxeles (x, y).
+ */
+export async function clicEnCoordenadas(x, y, tipo = 'left', xNorm = null, yNorm = null) {
+  const hasCliclick = await isCliclickAvailable();
+  if (!hasCliclick) {
+    return {
+      ok: false,
+      output: "cliclick no está instalado en tu Mac. Por favor ejecuta 'brew install cliclick' en Terminal para habilitar clics por coordenadas."
+    };
+  }
+
+  const { width, height } = await obtenerDimensionesPantalla();
+
+  let targetX = x;
+  let targetY = y;
+
+  // Si se reciben coordenadas normalizadas (0 a 1000), convertirlas automáticamente a píxeles reales
+  if (xNorm !== undefined && xNorm !== null && yNorm !== undefined && yNorm !== null) {
+    targetX = Math.round((Number(xNorm) / 1000) * width);
+    targetY = Math.round((Number(yNorm) / 1000) * height);
+  } else if (targetX !== undefined && targetY !== undefined && targetX !== null && targetY !== null) {
+    targetX = Math.round(Number(targetX));
+    targetY = Math.round(Number(targetY));
+  } else {
+    return {
+      ok: false,
+      output: 'Coordenadas no válidas: se requiere (xNorm, yNorm) de 0 a 1000 o (x, y) en píxeles.'
+    };
+  }
+
+  let clickCommand = `c:${targetX},${targetY}`;
+  if (tipo === 'double' || tipo === 'dc') {
+    clickCommand = `dc:${targetX},${targetY}`;
+  } else if (tipo === 'right' || tipo === 'rc') {
+    clickCommand = `rc:${targetX},${targetY}`;
+  }
+
+  try {
+    await execFileAsync(cliclickPathCache, [clickCommand]);
+    const normInfo = (xNorm !== null && xNorm !== undefined) ? ` [normalizado: ${xNorm}, ${yNorm}]` : '';
+    return {
+      ok: true,
+      output: `Clic (${tipo}) realizado en (${targetX}, ${targetY})${normInfo} en resolución ${width}x${height}.`,
+      x: targetX,
+      y: targetY,
+      screenWidth: width,
+      screenHeight: height
+    };
+  } catch (error) {
+    return { ok: false, output: `Error al hacer clic: ${error.message}` };
+  }
+}
+
+/**
+ * Obtiene las dimensiones lógicas de la pantalla en puntos.
+ */
+export async function obtenerDimensionesPantalla() {
+  try {
+    const { stdout } = await execFileAsync('/usr/bin/osascript', [
+      '-e',
+      'tell application "Finder" to get bounds of window of desktop'
+    ]);
+    // Salida típica: "0, 0, 1440, 900"
+    const parts = stdout.trim().split(',').map((p) => parseInt(p.trim(), 10));
+    if (parts.length >= 4) {
+      return { width: parts[2], height: parts[3] };
+    }
+  } catch {
+    // Fallback
+  }
+  return { width: 1440, height: 900 };
+}
+
+/**
+ * Toma una captura de pantalla optimizada (máx. 1024px, JPEG 75%) y la guarda en server/tmp/screen.jpg.
+ * Si cropToActiveWindow=true y Yabai devuelve el frame de la ventana enfocada, recorta solo esa región.
+ */
+export async function tomarCaptura({
+  cropToActiveWindow = false,
+  maxWidth = 1024,
+  quality = 75
+} = {}) {
+  const screenPath = path.join(tmpDir, 'screen.jpg');
+  let cropped = false;
+  let croppedFrame = null;
+
+  try {
+    const captureArgs = ['-t', 'jpg', '-x'];
+
+    if (cropToActiveWindow) {
+      const focused = await getFocusedWindow();
+      if (focused?.frame && focused.frame.w > 50 && focused.frame.h > 50) {
+        const { x, y, w, h } = focused.frame;
+        captureArgs.push('-R', `${x},${y},${w},${h}`);
+        cropped = true;
+        croppedFrame = focused.frame;
+      }
+    }
+
+    captureArgs.push(screenPath);
+    await execFileAsync('/usr/sbin/screencapture', captureArgs);
+
+    // Redimensionar a máximo maxWidth (1024px) y comprimir a JPEG quality (75%)
+    try {
+      await execFileAsync('/usr/bin/sips', [
+        '-Z',
+        String(maxWidth),
+        '-s',
+        'formatOptions',
+        String(quality),
+        screenPath
+      ]);
+    } catch {
+      // Continuar si sips falla
+    }
+
+    const { width, height } = await obtenerDimensionesPantalla();
+
+    return {
+      ok: true,
+      output: cropped
+        ? `Captura recortada a la ventana activa (${croppedFrame.w}x${croppedFrame.h}, máx ${maxWidth}px, JPEG ${quality}%).`
+        : `Captura de pantalla realizada (máx ${maxWidth}px, JPEG ${quality}%).`,
+      image: `/api/screenshot/latest?t=${Date.now()}`,
+      filePath: screenPath,
+      width,
+      height,
+      cropped,
+      croppedFrame
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      output: `Error al tomar captura de pantalla: ${error.message}`
+    };
+  }
+}
+
+/**
+ * Lee las últimas líneas de logs locales (logs/*.log o logs/actions.jsonl) para diagnóstico en texto primero.
+ */
+export async function leerLogsRecientes(lineas = 30) {
+  const safeLines = Math.min(100, Math.max(5, Number(lineas) || 30));
+  const projectRoot = path.resolve(__dirname, '..');
+  const logsDir = path.join(projectRoot, 'logs');
+
+  try {
+    if (!fs.existsSync(logsDir)) {
+      return {
+        ok: true,
+        output: 'No hay archivos de log en logs/ todavía.'
+      };
+    }
+
+    const files = (await fs.promises.readdir(logsDir))
+      .filter((f) => f.endsWith('.log') || f.endsWith('.jsonl') || f.endsWith('.txt'))
+      .sort();
+
+    if (files.length === 0) {
+      return { ok: true, output: 'La carpeta logs/ está vacía.' };
+    }
+
+    const latestFile = path.join(logsDir, files[files.length - 1]);
+    const content = await fs.promises.readFile(latestFile, 'utf8');
+    const tail = content.trim().split('\n').slice(-safeLines).join('\n');
+
+    return {
+      ok: true,
+      output: `[${files[files.length - 1]} - últimas ${safeLines} líneas]\n${tail || '(vacío)'}`
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      output: `Error al leer logs recientes: ${error.message}`
+    };
+  }
+}
+
+/**
+ * Automatiza el envío de un prompt a Antigravity IDE y toma captura de confirmación.
+ */
+export async function enviarPromptAntigravity(prompt, esperarSegundos = 2) {
+  try {
+    // 1. Enfocar Antigravity (o Antigravity IDE)
+    let focusRes = await enfocarApp('Antigravity');
+    if (!focusRes.ok) {
+      focusRes = await enfocarApp('Antigravity IDE');
+    }
+
+    // 2. Esperar 500ms
+    await new Promise((r) => setTimeout(r, 500));
+
+    // 3. Atajo para enfocar chat
+    const shortcutKey = process.env.ANTIGRAVITY_CHAT_SHORTCUT || 'l';
+    await atajoTeclado(shortcutKey, ['command']);
+
+    // 4. Esperar 300ms
+    await new Promise((r) => setTimeout(r, 300));
+
+    // 5. Escribir prompt y presionar Enter
+    const writeRes = await escribirTexto(prompt, true);
+    if (!writeRes.ok) {
+      return writeRes;
+    }
+
+    // 6. Esperar el tiempo indicado para que la UI reaccione
+    const waitMs = Math.max(1, Number(esperarSegundos) || 2) * 1000;
+    await new Promise((r) => setTimeout(r, waitMs));
+
+    // 7. Tomar captura automática
+    const cap = await tomarCaptura();
+
+    return {
+      ok: true,
+      output: `Prompt enviado a Antigravity: "${prompt.slice(0, 100)}${prompt.length > 100 ? '...' : ''}"`,
+      image: cap.image,
+      width: cap.width,
+      height: cap.height
+    };
+  } catch (error) {
+    return { ok: false, output: `Error al enviar prompt a Antigravity: ${error.message}` };
+  }
+}
+
+/**
+ * Ejecuta un comando dentro del directorio de proyectos configurado.
+ * Requiere confirmación 2-step previa.
+ */
+export async function ejecutarComandoProyecto(comando, subcarpeta = '') {
+  try {
+    const baseDir = path.resolve(process.env.PROJECTS_BASE_DIR || path.join(process.env.HOME || '/Users', 'Projects'));
+    const targetDir = path.resolve(baseDir, subcarpeta || '.');
+
+    // Prevención estricta de Path Traversal
+    if (!targetDir.startsWith(baseDir)) {
+      return {
+        ok: false,
+        output: `Acceso denegado: el directorio destino (${targetDir}) está fuera de PROJECTS_BASE_DIR (${baseDir}).`
+      };
+    }
+
+    if (!fs.existsSync(targetDir)) {
+      fs.mkdirSync(targetDir, { recursive: true });
+    }
+
+    const { stdout, stderr } = await execFileAsync('/bin/zsh', ['-c', comando], {
+      cwd: targetDir,
+      timeout: 30000,
+      maxBuffer: 1024 * 1024
+    });
+
+    const combinedOutput = [
+      stdout ? `STDOUT:\n${stdout.slice(0, 4000)}` : '',
+      stderr ? `STDERR:\n${stderr.slice(0, 4000)}` : ''
+    ].filter(Boolean).join('\n\n') || '(Comando ejecutado sin salida en consola)';
+
+    return {
+      ok: true,
+      output: combinedOutput
+    };
+  } catch (error) {
+    const errOutput = (error.stdout || error.stderr || error.message || '').slice(0, 4000);
+    return {
+      ok: false,
+      output: `Error al ejecutar comando: ${errOutput}`
+    };
+  }
+}

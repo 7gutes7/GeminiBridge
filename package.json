@@ -1,0 +1,23 @@
+{
+  "name": "mac-remote-ai",
+  "version": "1.0.0",
+  "description": "Mac Remote AI Control Center - Progressive Web App to control macOS with Gemini AI & Tailscale",
+  "type": "module",
+  "main": "server/index.js",
+  "scripts": {
+    "install:all": "npm install && cd client && npm install",
+    "dev": "concurrently -n \"server,client\" -c \"blue,green\" \"node server/index.js\" \"npm run dev --prefix client\"",
+    "build": "npm run build --prefix client",
+    "start": "caffeinate -i node server/index.js",
+    "check": "zsh scripts/check.sh"
+  },
+  "dependencies": {
+    "@google/genai": "^3.6.1",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
