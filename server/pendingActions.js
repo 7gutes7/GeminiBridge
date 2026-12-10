@@ -34,7 +34,8 @@ export function createPendingAction({
 }) {
   const actionId = crypto.randomUUID();
   const now = Date.now();
-  const expiresAt = now + 120000; // 2 minutos
+  const ttlMs = Number(process.env.PENDING_ACTION_TTL_MS) || 600000;
+  const expiresAt = now + ttlMs;
 
   const action = {
     actionId,
@@ -81,6 +82,28 @@ export function consumePendingAction(actionId, sessionId) {
 
   pendingActions.delete(actionId);
   return action;
+}
+
+/**
+ * Devuelve la acción pendiente no expirada más reciente de la sesión sin consumirla.
+ */
+export function peekPendingForSession(sessionId) {
+  if (!sessionId) return null;
+  const now = Date.now();
+  let latest = null;
+
+  for (const [id, action] of pendingActions.entries()) {
+    if (now > action.expiresAt) {
+      pendingActions.delete(id);
+      continue;
+    }
+    if (action.sessionId !== sessionId) continue;
+    if (!latest || action.createdAt >= latest.createdAt) {
+      latest = action;
+    }
+  }
+
+  return latest;
 }
 
 // Limpieza periódica de acciones caducadas cada 30 segundos

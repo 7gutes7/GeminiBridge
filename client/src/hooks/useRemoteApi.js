@@ -2,6 +2,42 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useToasts } from '../components/Toasts.jsx';
 
+const RUN_STORAGE_KEY = 'nb_run';
+
+function readSavedRun() {
+  try {
+    const raw = window.localStorage.getItem(RUN_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed.runId !== 'string' || !parsed.runId) return null;
+    return {
+      runId: parsed.runId,
+      lastSeq: Number.isFinite(Number(parsed.lastSeq)) ? Number(parsed.lastSeq) : 0
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedRun(runId, lastSeq = 0) {
+  try {
+    window.localStorage.setItem(
+      RUN_STORAGE_KEY,
+      JSON.stringify({ runId, lastSeq: Number(lastSeq) || 0 })
+    );
+  } catch {
+    // Ignorar errores de cuota o modo privado
+  }
+}
+
+function clearSavedRun() {
+  try {
+    window.localStorage.removeItem(RUN_STORAGE_KEY);
+  } catch {
+    // Ignorar errores de almacenamiento
+  }
+}
+
 export function useRemoteApi() {
   const { pushToast } = useToasts();
 
@@ -27,6 +63,10 @@ export function useRemoteApi() {
 
   const chatAbortRef = useRef(null);
   const healthFailuresRef = useRef(0);
+  const lastSeqRef = useRef(0);
+  const activeRunIdRef = useRef(null);
+  const activeBotMsgIdRef = useRef(null);
+  const resumingRef = useRef(false);
 
   const getHeaders = useCallback(() => {
     return {
@@ -48,10 +88,13 @@ export function useRemoteApi() {
       }
     }
 
-    const timeoutId = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, timeoutMs);
+    const timeoutId =
+      timeoutMs > 0
+        ? setTimeout(() => {
+            timedOut = true;
+            controller.abort();
+          }, timeoutMs)
+        : null;
 
     try {
       return await fetch(url, {
@@ -72,7 +115,7 @@ export function useRemoteApi() {
       }
       throw err;
     } finally {
-      clearTimeout(timeoutId);
+      if (timeoutId) clearTimeout(timeoutId);
       if (externalSignal) {
         externalSignal.removeEventListener('abort', onExternalAbort);
       }
@@ -327,80 +370,18 @@ export function useRemoteApi() {
     stopAgent(false);
   }, [stopAgent]);
 
-  // Enviar mensaje al orquestador con SSE (/api/agent/run)
-  const sendMessage = async (userText) => {
-    if (!userText.trim() || chatLoading) return;
-
-    const now = Date.now();
-    const newMsg = {
-      id: now.toString(),
-      role: 'user',
-      text: userText,
-      timestamp: new Date()
-    };
-    const botMsgId = (now + 1).toString();
-    const initialBotMsg = {
-      id: botMsgId,
-      role: 'assistant',
-      text: '',
-      steps: [],
-      streaming: true,
-      toolLogs: [],
-      timestamp: new Date()
-    };
-
-    const controller = new AbortController();
-    chatAbortRef.current = controller;
-
-    setMessages((prev) => [...prev, newMsg, initialBotMsg]);
-    setChatLoading(true);
-    setErrorMsg(null);
-
-    const updateBotMessage = (updater) => {
-      setMessages((prev) =>
-        prev.map((m) => (m.id === botMsgId ? updater(m) : m))
-      );
-    };
-
-    try {
-      const res = await apiFetch(
-        '/api/agent/run',
-        {
-          method: 'POST',
-          headers: getHeaders(),
-          body: JSON.stringify({ message: userText }),
-          signal: controller.signal
-        },
-        185000
-      );
-
-      if (res.status === 401) {
-        setIsAuthenticated(false);
-        setMessages((prev) => prev.filter((m) => m.id !== botMsgId));
-        return;
-      }
-
-      if (res.status === 409) {
-        const data = await res.json().catch(() => ({}));
-        const msg = data.error || 'El agente está ocupado con otra instrucción.';
-        pushToast({ type: 'info', text: msg });
-        updateBotMessage((m) => ({
-          ...m,
-          text: `⏳ ${msg}`,
-          isError: true,
-          streaming: false
-        }));
-        return;
-      }
-
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || `Error ${res.status} en el servidor`);
-      }
-
+  // Lectura compartida de streams SSE para /api/agent/run y /api/agent/runs/:runId/events
+  const consumeAgentSseStream = useCallback(
+    async (res, botMsgId) => {
       if (!res.body) {
         throw new Error('La respuesta no soporta streaming SSE.');
       }
+
+      const updateBotMessage = (updater) => {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === botMsgId ? updater(m) : m))
+        );
+      };
 
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
@@ -408,6 +389,22 @@ export function useRemoteApi() {
 
       const handleSseEvent = (evt) => {
         if (!evt || typeof evt !== 'object') return;
+
+        if (evt.type === 'run' && evt.runId) {
+          activeRunIdRef.current = evt.runId;
+          lastSeqRef.current = 0;
+          writeSavedRun(evt.runId, 0);
+          return;
+        }
+
+        if (typeof evt.seq === 'number') {
+          if (evt.seq <= lastSeqRef.current) return;
+          lastSeqRef.current = evt.seq;
+          const runId = evt.runId || activeRunIdRef.current;
+          if (runId) {
+            writeSavedRun(runId, evt.seq);
+          }
+        }
 
         if (evt.type === 'screenshot' && evt.image) {
           setLatestScreenshotUrl(evt.image);
@@ -417,6 +414,8 @@ export function useRemoteApi() {
         }
 
         if (evt.type === 'final') {
+          clearSavedRun();
+          activeRunIdRef.current = null;
           if (evt.image) setLatestScreenshotUrl(evt.image);
           if (evt.screenSize) setScreenSize(evt.screenSize);
           updateBotMessage((m) => ({
@@ -431,6 +430,8 @@ export function useRemoteApi() {
         }
 
         if (evt.type === 'stopped') {
+          clearSavedRun();
+          activeRunIdRef.current = null;
           updateBotMessage((m) => ({
             ...m,
             text: evt.text || 'Ejecución detenida.',
@@ -441,6 +442,8 @@ export function useRemoteApi() {
         }
 
         if (evt.type === 'error') {
+          clearSavedRun();
+          activeRunIdRef.current = null;
           pushToast({ type: 'error', text: evt.text || 'Error del agente' });
           updateBotMessage((m) => ({
             ...m,
@@ -494,8 +497,278 @@ export function useRemoteApi() {
         }
       }
 
-      // Asegurar fin de streaming si el servidor cerró sin evento final explícito
       updateBotMessage((m) => (m.streaming ? { ...m, streaming: false } : m));
+    },
+    [pushToast]
+  );
+
+  // Reanudar escucha SSE de un run guardado en localStorage (nb_run)
+  const resumeRun = useCallback(async () => {
+    if (resumingRef.current || chatAbortRef.current) return;
+    const saved = readSavedRun();
+    if (!saved?.runId) return;
+
+    resumingRef.current = true;
+    let controller = null;
+
+    try {
+      const activeRes = await apiFetch('/api/agent/runs/active', {}, 15000);
+      if (activeRes.status === 401) {
+        setIsAuthenticated(false);
+        return;
+      }
+
+      const activeData = activeRes.ok ? await activeRes.json().catch(() => ({})) : {};
+      const active = activeData?.run || null;
+      const matchesActive = Boolean(active && active.runId === saved.runId);
+
+      if (!matchesActive) {
+        clearSavedRun();
+      }
+
+      const afterSeq = Math.max(lastSeqRef.current, saved.lastSeq || 0);
+      controller = new AbortController();
+      chatAbortRef.current = controller;
+
+      const evRes = await apiFetch(
+        `/api/agent/runs/${encodeURIComponent(saved.runId)}/events?after=${afterSeq}`,
+        { signal: controller.signal },
+        0
+      );
+
+      if (evRes.status === 401) {
+        setIsAuthenticated(false);
+        return;
+      }
+      if (evRes.status === 404 || !evRes.ok) {
+        clearSavedRun();
+        activeRunIdRef.current = null;
+        return;
+      }
+
+      activeRunIdRef.current = saved.runId;
+      lastSeqRef.current = afterSeq;
+
+      let botMsgId = activeBotMsgIdRef.current;
+      if (!botMsgId) {
+        botMsgId = `run-${saved.runId}`;
+        activeBotMsgIdRef.current = botMsgId;
+      }
+
+      setMessages((prev) => {
+        if (prev.some((m) => m.id === botMsgId)) {
+          return prev.map((m) => (m.id === botMsgId ? { ...m, streaming: true } : m));
+        }
+        return [
+          ...prev,
+          {
+            id: botMsgId,
+            role: 'assistant',
+            text: '',
+            steps: [],
+            streaming: true,
+            toolLogs: [],
+            timestamp: new Date()
+          }
+        ];
+      });
+
+      setChatLoading(true);
+      await consumeAgentSseStream(evRes, botMsgId);
+    } catch (err) {
+      if (!err?.isUserAbort) {
+        // Si la red se cae al bloquear pantalla, mantener nb_run para reintentar al volver
+      }
+    } finally {
+      if (controller && chatAbortRef.current === controller) {
+        chatAbortRef.current = null;
+      }
+      setChatLoading(false);
+      resumingRef.current = false;
+    }
+  }, [apiFetch, consumeAgentSseStream]);
+
+  // Consultar confirmación pendiente y reanudar run (al abrir desde notificación push o ?run=)
+  const openFromNotification = useCallback(
+    async (runIdFromUrl = null) => {
+      try {
+        const res = await apiFetch('/api/confirm/pending', {}, 15000);
+        if (res.status === 401) {
+          setIsAuthenticated(false);
+          return;
+        }
+        if (res.ok) {
+          const data = await res.json().catch(() => ({}));
+          if (data?.pendingConfirmation) {
+            setPendingConfirmation(data.pendingConfirmation);
+          }
+        }
+      } catch {
+        // Ignorar fallo transitorio de red al consultar confirmación pendiente
+      }
+
+      if (runIdFromUrl) {
+        const saved = readSavedRun();
+        if (!saved || saved.runId !== runIdFromUrl) {
+          writeSavedRun({ runId: runIdFromUrl, lastSeq: 0 });
+        }
+      }
+
+      await resumeRun();
+    },
+    [apiFetch, resumeRun]
+  );
+
+  // Al cargar con ?run= en la URL o recibir mensaje 'nb-open' del Service Worker
+  useEffect(() => {
+    if (!isAuthenticated) return undefined;
+
+    const cleanRunQueryParam = () => {
+      try {
+        const url = new URL(window.location.href);
+        if (url.searchParams.has('run')) {
+          url.searchParams.delete('run');
+          const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+          window.history.replaceState({}, '', nextUrl);
+        }
+      } catch {
+        // ignorar
+      }
+    };
+
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const runParam = params.get('run');
+      if (runParam) {
+        openFromNotification(runParam);
+        cleanRunQueryParam();
+      }
+    } catch {
+      // ignorar
+    }
+
+    const onSwMessage = (ev) => {
+      if (ev?.data?.type !== 'nb-open') return;
+      let runParam = null;
+      if (typeof ev.data.url === 'string') {
+        try {
+          const parsed = new URL(ev.data.url, window.location.origin);
+          runParam = parsed.searchParams.get('run');
+        } catch {
+          runParam = null;
+        }
+      }
+      openFromNotification(runParam);
+      cleanRunQueryParam();
+    };
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+    }
+
+    return () => {
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      }
+    };
+  }, [isAuthenticated, openFromNotification]);
+
+  // Reconectar automáticamente al montar (si autenticado), volver a primer plano o recuperar red
+  useEffect(() => {
+    if (!isAuthenticated) return undefined;
+    resumeRun();
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        resumeRun();
+      }
+    };
+    const onOnline = () => {
+      resumeRun();
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('online', onOnline);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [isAuthenticated, resumeRun]);
+
+  // Enviar mensaje al orquestador con SSE (/api/agent/run)
+  const sendMessage = async (userText) => {
+    if (!userText.trim() || chatLoading) return;
+
+    const now = Date.now();
+    const newMsg = {
+      id: now.toString(),
+      role: 'user',
+      text: userText,
+      timestamp: new Date()
+    };
+    const botMsgId = (now + 1).toString();
+    const initialBotMsg = {
+      id: botMsgId,
+      role: 'assistant',
+      text: '',
+      steps: [],
+      streaming: true,
+      toolLogs: [],
+      timestamp: new Date()
+    };
+
+    const controller = new AbortController();
+    chatAbortRef.current = controller;
+    activeBotMsgIdRef.current = botMsgId;
+    lastSeqRef.current = 0;
+
+    setMessages((prev) => [...prev, newMsg, initialBotMsg]);
+    setChatLoading(true);
+    setErrorMsg(null);
+
+    const updateBotMessage = (updater) => {
+      setMessages((prev) =>
+        prev.map((m) => (m.id === botMsgId ? updater(m) : m))
+      );
+    };
+
+    try {
+      const res = await apiFetch(
+        '/api/agent/run',
+        {
+          method: 'POST',
+          headers: getHeaders(),
+          body: JSON.stringify({ message: userText }),
+          signal: controller.signal
+        },
+        0
+      );
+
+      if (res.status === 401) {
+        setIsAuthenticated(false);
+        setMessages((prev) => prev.filter((m) => m.id !== botMsgId));
+        return;
+      }
+
+      if (res.status === 409) {
+        const data = await res.json().catch(() => ({}));
+        const msg = data.error || 'El agente está ocupado con otra instrucción.';
+        pushToast({ type: 'info', text: msg });
+        updateBotMessage((m) => ({
+          ...m,
+          text: `⏳ ${msg}`,
+          isError: true,
+          streaming: false
+        }));
+        return;
+      }
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || `Error ${res.status} en el servidor`);
+      }
+
+      await consumeAgentSseStream(res, botMsgId);
     } catch (err) {
       if (err?.isUserAbort) {
         updateBotMessage((m) => ({
@@ -506,13 +779,18 @@ export function useRemoteApi() {
         return;
       }
 
-      pushToast({ type: 'error', text: err.message });
-      updateBotMessage((m) => ({
-        ...m,
-        text: `❌ Error: ${err.message}`,
-        isError: true,
-        streaming: false
-      }));
+      // Si hay un run guardado, la desconexión puede ser por bloqueo de pantalla: no marcar error definitivo
+      if (!readSavedRun()) {
+        pushToast({ type: 'error', text: err.message });
+        updateBotMessage((m) => ({
+          ...m,
+          text: `❌ Error: ${err.message}`,
+          isError: true,
+          streaming: false
+        }));
+      } else {
+        updateBotMessage((m) => ({ ...m, streaming: false }));
+      }
     } finally {
       if (chatAbortRef.current === controller) {
         chatAbortRef.current = null;
@@ -644,6 +922,13 @@ export function useRemoteApi() {
       }
 
       setPendingConfirmation(null);
+
+      if (data.ok && data.runId) {
+        if (!chatAbortRef.current) {
+          resumeRun();
+        }
+        return data;
+      }
 
       if (data.image) {
         setLatestScreenshotUrl(data.image);
@@ -827,6 +1112,7 @@ export function useRemoteApi() {
     checkHealth,
     pingGemini,
     sendMessage,
+    resumeRun,
     stopChat,
     stopAgent,
     executeAction,

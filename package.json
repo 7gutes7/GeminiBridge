@@ -10,13 +10,16 @@
     "build": "npm run build --prefix client",
     "start": "caffeinate -i node server/index.js",
     "check": "zsh scripts/check.sh",
-    "test": "node --test \"server/tests/*.test.js\""
+    "test": "node --test \"server/tests/*.test.js\"",
+    "vapid": "node scripts/generate-vapid.js",
+    "shortcut-token": "node scripts/generate-shortcut-token.js"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
-    "express": "^4.21.2"
+    "express": "^4.21.2",
+    "web-push": "^4.0.0"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

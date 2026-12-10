@@ -15,7 +15,7 @@ const MAX_BLOCK_SECONDS = 3600;
 
 const failedAttempts = new Map();
 
-function getClientKey(req) {
+export function getClientKey(req) {
   const remoteAddr = req.socket?.remoteAddress || 'unknown';
   const isLoopback =
     remoteAddr === '127.0.0.1' ||
@@ -28,6 +28,43 @@ function getClientKey(req) {
   }
 
   return remoteAddr;
+}
+
+export function isRateLimited(clientKey, now = Date.now()) {
+  const record = failedAttempts.get(clientKey);
+  if (record && record.blockedUntil > now) {
+    const secondsRemaining = Math.ceil((record.blockedUntil - now) / 1000);
+    return { blocked: true, secondsRemaining };
+  }
+  return { blocked: false, secondsRemaining: 0 };
+}
+
+export function recordAuthFailure(clientKey, now = Date.now()) {
+  const record = failedAttempts.get(clientKey) || {
+    count: 0,
+    lockouts: 0,
+    blockedUntil: 0
+  };
+  record.count += 1;
+
+  if (record.count >= MAX_FAILS) {
+    const blockSeconds = Math.min(
+      MAX_BLOCK_SECONDS,
+      BASE_BLOCK_SECONDS * (2 ** record.lockouts)
+    );
+    record.lockouts += 1;
+    record.count = 0;
+    record.blockedUntil = now + blockSeconds * 1000;
+    failedAttempts.set(clientKey, record);
+    return { blocked: true, blockSeconds, attemptsLeft: 0 };
+  }
+
+  failedAttempts.set(clientKey, record);
+  return { blocked: false, blockSeconds: 0, attemptsLeft: MAX_FAILS - record.count };
+}
+
+export function clearAuthFailures(clientKey) {
+  failedAttempts.delete(clientKey);
 }
 
 function isCookieSecure(req) {
@@ -75,18 +112,13 @@ function verifyPinConstantTime(providedPin, expectedPin) {
 export function loginHandler(req, res) {
   const clientKey = getClientKey(req);
   const now = Date.now();
-  const record = failedAttempts.get(clientKey) || {
-    count: 0,
-    lockouts: 0,
-    blockedUntil: 0
-  };
+  const limitState = isRateLimited(clientKey, now);
 
-  if (record.blockedUntil > now) {
-    const secondsRemaining = Math.ceil((record.blockedUntil - now) / 1000);
-    res.setHeader('Retry-After', String(secondsRemaining));
+  if (limitState.blocked) {
+    res.setHeader('Retry-After', String(limitState.secondsRemaining));
     return res.status(429).json({
-      error: `Demasiados intentos fallidos. Acceso bloqueado por ${secondsRemaining} segundos.`,
-      retryAfter: secondsRemaining
+      error: `Demasiados intentos fallidos. Acceso bloqueado por ${limitState.secondsRemaining} segundos.`,
+      retryAfter: limitState.secondsRemaining
     });
   }
 
@@ -94,34 +126,24 @@ export function loginHandler(req, res) {
   const expectedPin = process.env.ACCESS_PIN;
 
   if (!verifyPinConstantTime(providedPin, expectedPin)) {
-    record.count += 1;
+    const failResult = recordAuthFailure(clientKey, now);
 
-    if (record.count >= MAX_FAILS) {
-      const blockSeconds = Math.min(
-        MAX_BLOCK_SECONDS,
-        BASE_BLOCK_SECONDS * (2 ** record.lockouts)
-      );
-      record.lockouts += 1;
-      record.count = 0;
-      record.blockedUntil = now + blockSeconds * 1000;
-      failedAttempts.set(clientKey, record);
-
-      res.setHeader('Retry-After', String(blockSeconds));
+    if (failResult.blocked) {
+      res.setHeader('Retry-After', String(failResult.blockSeconds));
       return res.status(429).json({
-        error: `Demasiados intentos fallidos. Acceso bloqueado por ${blockSeconds} segundos.`,
-        retryAfter: blockSeconds
+        error: `Demasiados intentos fallidos. Acceso bloqueado por ${failResult.blockSeconds} segundos.`,
+        retryAfter: failResult.blockSeconds
       });
     }
 
-    failedAttempts.set(clientKey, record);
     return res.status(401).json({
       error: 'PIN de acceso incorrecto.',
-      attemptsLeft: MAX_FAILS - record.count
+      attemptsLeft: failResult.attemptsLeft
     });
   }
 
   // Login exitoso: único punto donde se reinicia el contador y bloqueos previos
-  failedAttempts.delete(clientKey);
+  clearAuthFailures(clientKey);
   const token = createSession();
   res.setHeader('Set-Cookie', buildSessionCookie(req, token, SESSION_MAX_AGE_SECONDS));
   return res.json({ ok: true });

@@ -13,6 +13,7 @@ import {
   Monitor
 } from 'lucide-react';
 import { usePwaInstall } from '../hooks/usePwaInstall.js';
+import { PushToggle } from './PushToggle.jsx';
 
 export function Header({
   isOnline,
@@ -147,6 +148,8 @@ export function Header({
             <Sparkles className={`w-3.5 h-3.5 shrink-0 ${geminiChecking ? 'animate-spin' : ''}`} />
             <span className="hidden sm:inline">{geminiLabel}</span>
           </button>
+
+          <PushToggle />
 
           {canInstall && (
             <button

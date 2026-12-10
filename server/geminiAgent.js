@@ -799,8 +799,8 @@ export async function chat(sessionId, userMessage) {
 /**
  * Reanuda el orquestador tras aprobar o rechazar una acción sensible desde /api/confirm.
  */
-export async function resumeAfterConfirmation(sessionId, actionId, approved) {
-  return await orchestrator.resumeAfterConfirmation(sessionId, actionId, approved);
+export async function resumeAfterConfirmation(sessionId, actionId, approved, emit) {
+  return await orchestrator.resumeAfterConfirmation(sessionId, actionId, approved, emit);
 }
 
 /**

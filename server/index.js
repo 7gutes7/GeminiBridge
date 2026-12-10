@@ -22,12 +22,25 @@ import * as policy from './policy.js';
 import * as telemetryService from './telemetryService.js';
 import { getOrusGatewayConfig } from './orusGateway.js';
 import {
+  createRun,
+  appendEvent,
+  getActiveRun,
+  getRun,
+  subscribe,
+  isTerminal
+} from './runs.js';
+import {
   isSensitiveAction,
   createPendingAction,
-  consumePendingAction
+  consumePendingAction,
+  peekPendingForSession
 } from './pendingActions.js';
+import * as push from './push.js';
+import { requireShortcutToken } from './shortcutAuth.js';
+import { shortcutRouter, SHORTCUT_SESSION } from './shortcutRoutes.js';
 
 dotenv.config();
+push.isEnabled();
 
 if (!process.env.ACCESS_PIN || !/^\d{6,10}$/.test(process.env.ACCESS_PIN)) {
   console.error(
@@ -50,6 +63,9 @@ app.use((req, res, next) => {
   res.setHeader('Referrer-Policy', 'no-referrer');
   next();
 });
+
+// Atajo de Siri autenticado por Bearer token (montado antes de requireSession)
+app.use('/api/shortcut', express.json({ limit: '8kb' }), requireShortcutToken, shortcutRouter);
 
 app.use(express.json());
 
@@ -262,11 +278,15 @@ app.get('/api/apps/icon/:bundleId', async (req, res) => {
   }
 });
 
+function isTerminalEventType(type) {
+  return type === 'final' || type === 'stopped' || type === 'error';
+}
+
 /**
  * POST /api/agent/run
- * Ejecuta el orquestador inteligente enviando eventos en vivo vía Server-Sent Events (SSE).
+ * Ejecuta el orquestador inteligente en segundo plano con run reanudable vía Server-Sent Events (SSE).
  */
-app.post('/api/agent/run', async (req, res) => {
+app.post('/api/agent/run', (req, res) => {
   const { message } = req.body || {};
   if (!message || typeof message !== 'string') {
     return res.status(400).json({ error: 'El campo "message" es obligatorio.' });
@@ -278,6 +298,8 @@ app.post('/api/agent/run', async (req, res) => {
 
   monitorLoop.notifyActivity();
 
+  const runId = createRun(req.sessionId, message);
+
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
@@ -285,37 +307,164 @@ app.post('/api/agent/run', async (req, res) => {
   res.flushHeaders?.();
 
   let closed = false;
+  let unsubscribe = () => {};
   const pingInterval = setInterval(() => {
     if (!closed && !res.writableEnded) {
       res.write(': ping\n\n');
     }
   }, 15000);
 
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    clearInterval(pingInterval);
+    unsubscribe();
+  };
+
   res.on('close', () => {
-    if (!res.writableEnded) {
-      closed = true;
-      clearInterval(pingInterval);
-      orchestrator.requestStop(req.sessionId);
+    cleanup();
+  });
+
+  // Evento inicial 'run' (no pasa por appendEvent y no lleva seq)
+  res.write(`data: ${JSON.stringify({ type: 'run', runId })}\n\n`);
+
+  unsubscribe = subscribe(runId, (ev) => {
+    if (closed || res.writableEnded) return;
+    res.write(`data: ${JSON.stringify(ev)}\n\n`);
+    if (isTerminalEventType(ev?.type)) {
+      cleanup();
+      if (!res.writableEnded) {
+        res.end();
+      }
     }
   });
 
-  const emit = (event) => {
-    if (!closed && !res.writableEnded) {
-      res.write(`data: ${JSON.stringify(event)}\n\n`);
+  orchestrator
+    .run(req.sessionId, message, (ev) => appendEvent(runId, ev))
+    .catch((error) => {
+      if (error?._sseEmitted) return;
+      const text =
+        error?.code === 'BUSY'
+          ? 'El agente está ocupado con otra instrucción.'
+          : error?.message || 'Error interno en el orquestador.';
+      if (error?.code !== 'BUSY') {
+        console.error('Error en /api/agent/run:', error);
+      }
+      appendEvent(runId, { type: 'error', text });
+    });
+});
+
+/**
+ * GET /api/agent/runs/active
+ * Devuelve el run activo ('running' o 'waiting_confirm') de la sesión actual, o null.
+ */
+app.get('/api/agent/runs/active', (req, res) => {
+  const run = getActiveRun(req.sessionId);
+  if (!run) {
+    return res.json({ run: null });
+  }
+  res.json({
+    run: {
+      runId: run.runId,
+      status: run.status,
+      lastSeq: run.nextSeq - 1
     }
+  });
+});
+
+/**
+ * GET /api/agent/runs/:runId/events?after=<seq>
+ * Reanuda la escucha SSE de un run existente reproduciendo primero el buffer (seq > after).
+ */
+app.get('/api/agent/runs/:runId/events', (req, res) => {
+  const { runId } = req.params;
+  const run = getRun(runId);
+  if (!run || run.sessionId !== req.sessionId) {
+    return res.status(404).json({ error: 'Run no encontrado' });
+  }
+
+  const parsedAfter = Number.parseInt(req.query?.after, 10);
+  const after = Number.isFinite(parsedAfter) && parsedAfter > 0 ? parsedAfter : 0;
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  let closed = false;
+  let replaying = true;
+  let lastSentSeq = after;
+  const queuedLiveEvents = [];
+  let unsubscribe = () => {};
+
+  const pingInterval = setInterval(() => {
+    if (!closed && !res.writableEnded) {
+      res.write(': ping\n\n');
+    }
+  }, 15000);
+
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    clearInterval(pingInterval);
+    unsubscribe();
   };
 
-  try {
-    await orchestrator.run(req.sessionId, message, emit);
-  } catch (error) {
-    if (error?.code === 'BUSY') {
-      emit({ type: 'error', text: 'El agente está ocupado con otra instrucción.' });
-    } else {
-      console.error('Error en /api/agent/run:', error);
-      emit({ type: 'error', text: error.message || 'Error interno en el orquestador.' });
+  res.on('close', () => {
+    cleanup();
+  });
+
+  const sendEvent = (ev) => {
+    if (closed || res.writableEnded) return false;
+    if (typeof ev?.seq === 'number' && ev.seq <= lastSentSeq) return false;
+    if (typeof ev?.seq === 'number') {
+      lastSentSeq = ev.seq;
     }
-  } finally {
-    clearInterval(pingInterval);
+    res.write(`data: ${JSON.stringify(ev)}\n\n`);
+    if (isTerminalEventType(ev?.type)) {
+      cleanup();
+      if (!res.writableEnded) {
+        res.end();
+      }
+      return true;
+    }
+    return false;
+  };
+
+  // Suscribirse ANTES de reenviar el buffer para no perder eventos intermedios
+  unsubscribe = subscribe(runId, (ev) => {
+    if (closed || res.writableEnded) return;
+    if (replaying) {
+      queuedLiveEvents.push(ev);
+      return;
+    }
+    sendEvent(ev);
+  });
+
+  let ended = false;
+  for (const ev of [...run.events]) {
+    if (ev.seq > after) {
+      if (sendEvent(ev)) {
+        ended = true;
+        break;
+      }
+    }
+  }
+
+  replaying = false;
+
+  if (!ended && !closed) {
+    for (const ev of queuedLiveEvents) {
+      if (sendEvent(ev)) {
+        ended = true;
+        break;
+      }
+    }
+  }
+
+  if (!ended && !closed && isTerminal(run.status)) {
+    cleanup();
     if (!res.writableEnded) {
       res.end();
     }
@@ -409,6 +558,67 @@ app.post('/api/action', async (req, res) => {
 });
 
 /**
+ * GET /api/push/public-key
+ * Devuelve la clave pública VAPID y si las notificaciones push están habilitadas.
+ */
+app.get('/api/push/public-key', (req, res) => {
+  res.json({
+    publicKey: push.getPublicKey(),
+    enabled: push.isEnabled()
+  });
+});
+
+/**
+ * POST /api/push/subscribe
+ * Registra o actualiza una suscripción Web Push del navegador.
+ */
+app.post('/api/push/subscribe', (req, res) => {
+  try {
+    push.addSubscription(req.body);
+    res.json({ ok: true });
+  } catch {
+    res.status(400).json({ error: 'Suscripcion invalida' });
+  }
+});
+
+/**
+ * POST /api/push/unsubscribe
+ * Elimina una suscripción Web Push por endpoint.
+ */
+app.post('/api/push/unsubscribe', (req, res) => {
+  push.removeSubscription(req.body?.endpoint);
+  res.json({ ok: true });
+});
+
+/**
+ * POST /api/push/test
+ * Envía una notificación push de prueba a los dispositivos suscritos.
+ */
+app.post('/api/push/test', async (req, res) => {
+  if (!push.isEnabled()) {
+    return res.status(503).json({ error: 'Push deshabilitado' });
+  }
+  await push.notify({
+    title: 'Next Bridge',
+    body: 'Notificacion de prueba',
+    url: '/',
+    tag: 'test'
+  });
+  res.json({ ok: true });
+});
+
+/**
+ * GET /api/confirm/pending
+ * Devuelve la confirmación pendiente más reciente de la sesión sin consumirla.
+ */
+app.get('/api/confirm/pending', (req, res) => {
+  // iOS Fase 1: la sesion con cookie valida (PIN) puede aprobar acciones pendientes del atajo de Siri (sessionId 'shortcut')
+  const pendingConfirmation =
+    peekPendingForSession(req.sessionId) || peekPendingForSession(SHORTCUT_SESSION);
+  res.json({ pendingConfirmation: pendingConfirmation || null });
+});
+
+/**
  * POST /api/confirm
  * Aprobación o rechazo de acciones sensibles de 2 pasos.
  * Si la acción vino del chat, reanuda el bucle de Gemini inyectando el functionResponse.
@@ -420,7 +630,15 @@ app.post('/api/confirm', async (req, res) => {
       return res.status(400).json({ error: 'Se requiere "actionId".' });
     }
 
-    const action = consumePendingAction(actionId, req.sessionId);
+    // iOS Fase 1: la sesion con cookie valida (PIN) puede aprobar acciones pendientes del atajo de Siri (sessionId 'shortcut')
+    let actionSessionId = req.sessionId;
+    let action = consumePendingAction(actionId, req.sessionId);
+    if (!action) {
+      action = consumePendingAction(actionId, SHORTCUT_SESSION);
+      if (action) {
+        actionSessionId = SHORTCUT_SESSION;
+      }
+    }
     if (!action) {
       return res.status(404).json({
         error: 'La acción no existe o ha expirado (válida por 2 minutos).'
@@ -428,8 +646,28 @@ app.post('/api/confirm', async (req, res) => {
     }
 
     if (action.origin === 'chat') {
+      const activeRun = getActiveRun(actionSessionId);
+      if (activeRun) {
+        geminiAgent
+          .resumeAfterConfirmation(
+            actionSessionId,
+            actionId,
+            Boolean(approved),
+            (ev) => appendEvent(activeRun.runId, ev)
+          )
+          .catch((error) => {
+            if (error?._sseEmitted) return;
+            console.error('Error al reanudar run en /api/confirm:', error);
+            appendEvent(activeRun.runId, {
+              type: 'error',
+              text: error?.message || 'Error al reanudar tras confirmación.'
+            });
+          });
+        return res.json({ ok: true, runId: activeRun.runId });
+      }
+
       const resumed = await geminiAgent.resumeAfterConfirmation(
-        req.sessionId,
+        actionSessionId,
         actionId,
         Boolean(approved)
       );
