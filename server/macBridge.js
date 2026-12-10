@@ -7,6 +7,15 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { getFocusedWindow } from './yabaiBridge.js';
 import { getElementById, snapshot } from './perception.js';
+import { containsSensitiveText } from './policy.js';
+import {
+  CLAUDE_BUNDLE_ID,
+  normToPixels,
+  isEditableElement,
+  extractChatTextFromSnapshot
+} from './bridgeUtils.js';
+
+export { CLAUDE_BUNDLE_ID, normToPixels };
 
 const execFileAsync = promisify(execFile);
 const __filename = fileURLToPath(import.meta.url);
@@ -169,18 +178,20 @@ function writeClipboardText(text) {
  * Escribe texto confiablemente usando pbcopy + Cmd+V para soportar acentos, ñ, y código.
  * Preserva y restaura el portapapeles previo del usuario si pbpaste tiene éxito.
  */
-export async function escribirTexto(texto, presionarEnter = false) {
+export async function escribirTexto(texto, presionarEnter = false, restaurarPortapapeles = true) {
   let previousClipboard = null;
   let hasPreviousClipboard = false;
 
-  try {
-    const { stdout } = await execFileAsync('/usr/bin/pbpaste', [], {
-      maxBuffer: 5 * 1024 * 1024
-    });
-    previousClipboard = stdout;
-    hasPreviousClipboard = true;
-  } catch {
-    // Continuar sin restaurar si pbpaste falla
+  if (restaurarPortapapeles !== false) {
+    try {
+      const { stdout } = await execFileAsync('/usr/bin/pbpaste', [], {
+        maxBuffer: 5 * 1024 * 1024
+      });
+      previousClipboard = stdout;
+      hasPreviousClipboard = true;
+    } catch {
+      // Continuar sin restaurar si pbpaste falla
+    }
   }
 
   try {
@@ -212,6 +223,98 @@ export async function escribirTexto(texto, presionarEnter = false) {
     };
   } catch (error) {
     return { ok: false, output: `Error en escribirTexto: ${error.message}` };
+  }
+}
+
+/**
+ * Lee el portapapeles (texto). Oculta el contenido si parece sensible.
+ */
+export async function leerPortapapeles(maxChars = 4000) {
+  try {
+    const { stdout } = await execFileAsync('/usr/bin/pbpaste', [], { maxBuffer: 5 * 1024 * 1024 });
+    const limit = Math.max(1, Number(maxChars) || 4000);
+    let sens = { sensitive: false };
+    try {
+      sens = containsSensitiveText(stdout);
+    } catch {
+      sens = { sensitive: false };
+    }
+    if (sens.sensitive) {
+      return { ok: true, output: '[contenido sensible oculto]', texto: '[contenido sensible oculto]', truncado: false, bloqueado: true };
+    }
+    const truncado = stdout.length > limit;
+    const texto = truncado ? stdout.slice(0, limit) : stdout;
+    return { ok: true, output: texto || '(portapapeles vacío)', texto, truncado, bloqueado: false };
+  } catch (error) {
+    return { ok: false, output: `Error al leer portapapeles: ${error.message}` };
+  }
+}
+
+/**
+ * Escribe texto en el portapapeles con pbcopy.
+ */
+export async function escribirPortapapeles(texto) {
+  try {
+    await writeClipboardText(String(texto ?? ''));
+    return { ok: true, output: `Portapapeles actualizado (${String(texto ?? '').length} caracteres).` };
+  } catch (error) {
+    return { ok: false, output: `Error al escribir portapapeles: ${error.message}` };
+  }
+}
+
+async function normalizedPoints(points) {
+  if (!(await isCliclickAvailable())) {
+    return {
+      error:
+        "cliclick no está instalado en tu Mac. Por favor ejecuta 'brew install cliclick' en Terminal para habilitar el control del cursor."
+    };
+  }
+  const dims = await obtenerDimensionesPantalla();
+  const out = [];
+  for (const [xn, yn] of points) {
+    const px = normToPixels(xn, yn, dims);
+    if (!px) return { error: 'Coordenadas no válidas: se requieren valores numéricos de 0 a 1000.' };
+    out.push(px);
+  }
+  return { pts: out, dims };
+}
+
+/**
+ * Mueve el cursor a coordenadas normalizadas (0–1000) sin hacer clic.
+ */
+export async function moverCursor(xNorm, yNorm) {
+  const r = await normalizedPoints([[xNorm, yNorm]]);
+  if (r.error) return { ok: false, output: r.error };
+  const [p] = r.pts;
+  try {
+    await execFileAsync(cliclickPathCache, [`m:${p.x},${p.y}`]);
+    return { ok: true, output: `Cursor movido a (${p.x}, ${p.y}).`, x: p.x, y: p.y };
+  } catch (error) {
+    return { ok: false, output: `Error al mover cursor: ${error.message}` };
+  }
+}
+
+/**
+ * Arrastra desde (x1,y1) hasta (x2,y2) normalizados (0–1000): dd, w, m(medio), w, du.
+ */
+export async function arrastrarCursor(x1, y1, x2, y2, duracionMs = null) {
+  const r = await normalizedPoints([[x1, y1], [x2, y2]]);
+  if (r.error) return { ok: false, output: r.error };
+  const [a, b] = r.pts;
+  const mid = { x: Math.round((a.x + b.x) / 2), y: Math.round((a.y + b.y) / 2) };
+  const dur = Number(duracionMs);
+  const wait = Number.isFinite(dur) && dur > 0 ? Math.min(2000, Math.max(50, Math.round(dur / 2))) : 100;
+  try {
+    await execFileAsync(cliclickPathCache, [
+      `dd:${a.x},${a.y}`,
+      `w:${wait}`,
+      `m:${mid.x},${mid.y}`,
+      `w:${wait}`,
+      `du:${b.x},${b.y}`
+    ]);
+    return { ok: true, output: `Arrastre de (${a.x}, ${a.y}) a (${b.x}, ${b.y}).` };
+  } catch (error) {
+    return { ok: false, output: `Error al arrastrar cursor: ${error.message}` };
   }
 }
 
@@ -417,8 +520,12 @@ export async function clicEnCoordenadas(x, y, tipo = 'left', xNorm = null, yNorm
 
   // Si se reciben coordenadas normalizadas (0 a 1000), convertirlas automáticamente a píxeles reales
   if (xNorm !== undefined && xNorm !== null && yNorm !== undefined && yNorm !== null) {
-    targetX = Math.round((Number(xNorm) / 1000) * width);
-    targetY = Math.round((Number(yNorm) / 1000) * height);
+    const px = normToPixels(xNorm, yNorm, { width, height });
+    if (!px) {
+      return { ok: false, output: 'Coordenadas normalizadas no numéricas.' };
+    }
+    targetX = px.x;
+    targetY = px.y;
   } else if (targetX !== undefined && targetY !== undefined && targetX !== null && targetY !== null) {
     targetX = Math.round(Number(targetX));
     targetY = Math.round(Number(targetY));
@@ -434,6 +541,8 @@ export async function clicEnCoordenadas(x, y, tipo = 'left', xNorm = null, yNorm
     clickCommand = `dc:${targetX},${targetY}`;
   } else if (tipo === 'right' || tipo === 'rc') {
     clickCommand = `rc:${targetX},${targetY}`;
+  } else if (tipo === 'triple' || tipo === 'tc') {
+    clickCommand = `tc:${targetX},${targetY}`;
   }
 
   try {
@@ -667,6 +776,293 @@ function extractAntigravityChatText(snap) {
     .join('\n');
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function snapshotSeguro() {
+  try {
+    return await snapshot();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Sondea el snapshot AX cada 1500 ms hasta que el texto extraído coincide en dos lecturas
+ * consecutivas (mínimo 2 ciclos) o vence el plazo.
+ */
+async function sondearTextoEstable(extractFn, esperarSegundos, porDefecto = 20) {
+  const maxWaitMs = Math.max(2, Number(esperarSegundos) || porDefecto) * 1000;
+  const deadline = Date.now() + maxWaitMs;
+  let prevText = null;
+  let cycles = 0;
+  let curText = '';
+  while (Date.now() < deadline) {
+    await sleep(1500);
+    cycles++;
+    curText = '';
+    try {
+      curText = extractFn(await snapshot({ maxElements: 600 }));
+    } catch {
+      curText = '';
+    }
+    if (cycles >= 2 && curText === prevText) break;
+    prevText = curText;
+  }
+  return curText;
+}
+
+/** Enfoca una app por bundle y espera un momento. */
+async function enfocarAppPorBundle(bundleId, esperaMs = 600) {
+  const res = await abrirAppPorBundle(bundleId);
+  await sleep(esperaMs);
+  return res;
+}
+
+/**
+ * Localiza un campo editable en el snapshot: primero el enfocado; si no, el primero editable.
+ * Devuelve {el, enfocado} o null.
+ */
+function localizarCampoEditable(snap) {
+  const els = Array.isArray(snap?.elements) ? snap.elements : [];
+  const focused = els.find((el) => el.focused === true && isEditableElement(el));
+  if (focused) return { el: focused, enfocado: true };
+  const first = els.find((el) => isEditableElement(el) && el.enabled !== false);
+  return first ? { el: first, enfocado: false } : null;
+}
+
+/**
+ * Enfoca el campo de entrada de la app cuyo bundle es `bundleId` (snapshot AX).
+ * Si no está enfocado, intenta axPress sobre el primer campo editable.
+ */
+async function asegurarFocoEditable(bundleId) {
+  let snap = await snapshotSeguro();
+  if (snap?.app?.bundleId !== bundleId) return false;
+  let found = localizarCampoEditable(snap);
+  if (!found) return false;
+  if (!found.enfocado) {
+    const pr = await axPress(found.el.id);
+    if (!pr.ok) return false;
+    await sleep(300);
+    snap = await snapshotSeguro();
+    found = snap && snap.app?.bundleId === bundleId ? localizarCampoEditable(snap) : null;
+    if (!found || !found.enfocado) return false;
+  }
+  return true;
+}
+
+async function capturaFallo(output) {
+  const cap = await tomarCaptura({ cropToActiveWindow: true, maxWidth: 1024, quality: 75 });
+  return { ok: false, output, image: cap.image, filePath: cap.filePath, width: cap.width, height: cap.height };
+}
+
+async function appEnEjecucion(bundleId) {
+  try {
+    const { stdout } = await execFileAsync(
+      '/usr/bin/osascript',
+      ['-e', `application id "${bundleId}" is running`],
+      { timeout: 3000 }
+    );
+    return stdout.trim() === 'true';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Busca una pestaña con "claude.ai" en Chrome y luego Safari; la activa y sube su ventana.
+ * Devuelve {ok, bundleId, navegador}.
+ */
+async function activarPestanaClaudeNavegador() {
+  const script = `
+if application id "com.google.Chrome" is running then
+  tell application id "com.google.Chrome"
+    repeat with w in windows
+      repeat with ti from 1 to (count of tabs of w)
+        if (URL of tab ti of w) contains "claude.ai" then
+          set active tab index of w to ti
+          set index of w to 1
+          activate
+          return "chrome"
+        end if
+      end repeat
+    end repeat
+  end tell
+end if
+if application id "com.apple.Safari" is running then
+  tell application id "com.apple.Safari"
+    repeat with w in windows
+      repeat with ti from 1 to (count of tabs of w)
+        if (URL of tab ti of w) contains "claude.ai" then
+          set current tab of w to tab ti of w
+          set index of w to 1
+          activate
+          return "safari"
+        end if
+      end repeat
+    end repeat
+  end tell
+end if
+return "none"
+`;
+  try {
+    const { stdout } = await execFileAsync('/usr/bin/osascript', ['-e', script], { timeout: 6000 });
+    const r = stdout.trim();
+    if (r === 'chrome') return { ok: true, bundleId: 'com.google.Chrome', navegador: 'Chrome' };
+    if (r === 'safari') return { ok: true, bundleId: 'com.apple.Safari', navegador: 'Safari' };
+    return { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}
+
+async function resolverDestinoClaude(destino = 'auto') {
+  if (destino === 'desktop' || destino === 'navegador') return destino;
+  return (await appEnEjecucion(CLAUDE_BUNDLE_ID)) ? 'desktop' : 'navegador';
+}
+
+/** Deja el foco listo en Claude (Desktop o navegador). Devuelve {ok, bundleId, destino, ...fallo}. */
+async function prepararClaude(destinoPedido) {
+  const destino = await resolverDestinoClaude(destinoPedido);
+  let bundleId = CLAUDE_BUNDLE_ID;
+  if (destino === 'desktop') {
+    await enfocarAppPorBundle(CLAUDE_BUNDLE_ID);
+  } else {
+    const tab = await activarPestanaClaudeNavegador();
+    if (!tab.ok) {
+      return { ok: false, destino, output: 'No encontré una pestaña de claude.ai en Chrome ni Safari.' };
+    }
+    bundleId = tab.bundleId;
+    await sleep(600);
+  }
+  return { ok: true, destino, bundleId };
+}
+
+/**
+ * Envía un prompt a Claude (Desktop o claude.ai en el navegador) y espera estabilidad.
+ */
+export async function enviarPromptClaude(prompt, { esperarSegundos = 60, destino = 'auto' } = {}) {
+  try {
+    const prep = await prepararClaude(destino);
+    if (!prep.ok) return await capturaFallo(prep.output);
+
+    if (!(await asegurarFocoEditable(prep.bundleId))) {
+      return await capturaFallo('No pude enfocar el campo de entrada de Claude. Abre el chat y reintenta.');
+    }
+
+    const writeRes = await escribirTexto(prompt, true);
+    if (!writeRes.ok) return writeRes;
+
+    await sondearTextoEstable(
+      (snap) => extractChatTextFromSnapshot(snap, { bundleId: prep.bundleId, excludeFocused: true, maxChars: 2000 }),
+      esperarSegundos,
+      60
+    );
+
+    const cap = await tomarCaptura({ cropToActiveWindow: true, maxWidth: 1024, quality: 75 });
+    return {
+      ok: true,
+      output: `Prompt enviado a Claude (${prep.destino}).`,
+      image: cap.image,
+      filePath: cap.filePath,
+      width: cap.width,
+      height: cap.height
+    };
+  } catch (error) {
+    return { ok: false, output: `Error al enviar prompt a Claude: ${error.message}` };
+  }
+}
+
+/**
+ * Lee los últimos 2000 caracteres del chat de Claude (Desktop o navegador).
+ */
+export async function leerRespuestaClaude({ destino = 'auto' } = {}) {
+  try {
+    const prep = await prepararClaude(destino);
+    if (!prep.ok) return { ok: false, output: prep.output };
+    const snap = await snapshot({ maxElements: 600 });
+    const texto = extractChatTextFromSnapshot(snap, { bundleId: prep.bundleId, excludeFocused: true, maxChars: 2000 });
+    return { ok: true, output: texto || '(No se detectó texto en el chat de Claude)', destino: prep.destino };
+  } catch (error) {
+    return { ok: false, output: `Error al leer respuesta de Claude: ${error.message}` };
+  }
+}
+
+async function leerPortapapelesCrudo() {
+  const { stdout } = await execFileAsync('/usr/bin/pbpaste', [], { maxBuffer: 5 * 1024 * 1024 });
+  return stdout;
+}
+
+/**
+ * Puente entre Claude, Antigravity y el portapapeles.
+ * origen: 'claude'|'antigravity'|'portapapeles'|'seleccion'; destino: 'claude'|'antigravity'|'portapapeles'.
+ */
+export async function puentePrompt({ origen, destino, literal = true, textoExtra = '', esperarSegundos } = {}) {
+  try {
+    let texto = '';
+    if (origen === 'claude') {
+      const r = await leerRespuestaClaude();
+      if (!r.ok) return r;
+      texto = r.output;
+    } else if (origen === 'antigravity') {
+      const r = await leerRespuestaAntigravity();
+      if (!r.ok) return r;
+      texto = r.output;
+    } else if (origen === 'portapapeles') {
+      texto = await leerPortapapelesCrudo();
+    } else if (origen === 'seleccion') {
+      await atajoTeclado('c', ['command']);
+      await sleep(250);
+      texto = await leerPortapapelesCrudo();
+    } else {
+      return { ok: false, output: `Origen no válido: ${origen}` };
+    }
+    if (!['claude', 'antigravity', 'portapapeles'].includes(destino)) {
+      return { ok: false, output: `Destino no válido: ${destino}` };
+    }
+    if (!String(texto).trim()) {
+      return { ok: false, output: 'No se obtuvo texto del origen.' };
+    }
+
+    const extra = String(textoExtra || '').trim();
+    const compuesto = extra ? `${extra}\n\n${texto}` : texto;
+    const chk = containsSensitiveText(compuesto);
+    if (chk.sensitive) {
+      return { ok: false, output: `Puente cancelado: el texto parece sensible. ${chk.reason || ''}`.trim() };
+    }
+
+    if (literal === false) {
+      return {
+        ok: true,
+        texto,
+        output: 'Texto obtenido; no se envió (literal=false).',
+        nota: 'adapta el texto y envíalo con enviar_prompt_claude/enviar_prompt_antigravity'
+      };
+    }
+
+    let envio;
+    let lectura = null;
+    if (destino === 'claude') {
+      envio = await enviarPromptClaude(compuesto, esperarSegundos ? { esperarSegundos } : {});
+      if (envio.ok) lectura = await leerRespuestaClaude();
+    } else if (destino === 'antigravity') {
+      envio = await enviarPromptAntigravity(compuesto, esperarSegundos);
+      if (envio.ok) lectura = await leerRespuestaAntigravity();
+    } else {
+      envio = await escribirPortapapeles(compuesto);
+    }
+    if (!envio.ok) return envio;
+
+    return {
+      ...envio,
+      output: `Puente ${origen} -> ${destino}: ${compuesto.length} caracteres enviados.${
+        lectura?.ok ? `\nRespuesta leída:\n${lectura.output}` : ''
+      }`
+    };
+  } catch (error) {
+    return { ok: false, output: `Error en puente_prompt: ${error.message}` };
+  }
+}
+
 /**
  * Automatiza el envío de un prompt a Antigravity IDE con verificación de foco AX y espera por estabilidad.
  */
@@ -714,26 +1110,7 @@ export async function enviarPromptAntigravity(prompt, esperarSegundos = 20) {
     }
 
     // 5. Esperar estabilidad: cada 1500ms comparar texto del panel hasta dos snapshots iguales o timeout
-    const maxWaitMs = Math.max(2, Number(esperarSegundos) || 20) * 1000;
-    const deadline = Date.now() + maxWaitMs;
-    let prevText = null;
-    let cycles = 0;
-
-    while (Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 1500));
-      cycles++;
-      let curText = '';
-      try {
-        const curSnap = await snapshot();
-        curText = extractAntigravityChatText(curSnap);
-      } catch {
-        curText = '';
-      }
-      if (cycles >= 2 && curText === prevText) {
-        break;
-      }
-      prevText = curText;
-    }
+    await sondearTextoEstable(extractAntigravityChatText, esperarSegundos, 20);
 
     // 6. Tomar captura final optimizada
     const cap = await tomarCaptura({ cropToActiveWindow: true, maxWidth: 1024, quality: 75 });
@@ -758,7 +1135,7 @@ export async function leerRespuestaAntigravity() {
   try {
     let snap = null;
     try {
-      snap = await snapshot();
+      snap = await snapshot({ maxElements: 600 });
     } catch {
       snap = null;
     }
@@ -766,7 +1143,7 @@ export async function leerRespuestaAntigravity() {
     if (snap?.app?.bundleId !== 'com.google.antigravity-ide') {
       await abrirAppPorBundle('com.google.antigravity-ide');
       await new Promise((r) => setTimeout(r, 350));
-      snap = await snapshot();
+      snap = await snapshot({ maxElements: 600 });
     }
 
     const texto = extractAntigravityChatText(snap);

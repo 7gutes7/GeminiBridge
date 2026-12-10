@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Plan ORUS · Grafo</title>
+<style>
+:root{--bg:#0b0c10;--glass:rgba(255,255,255,.07);--line:rgba(255,255,255,.12);--txt:#e9eaf0;--dim:#9a9fae;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
+body{background:radial-gradient(ellipse at 50% 45%,#161a26 0%,#0f111a 40%,#0b0c10 75%)}
+#cv{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#cv.hov{cursor:pointer}#cv.drag{cursor:grabbing}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid #c3f400;outline-offset:2px}
+.glass{background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-radius:12px}
+#top{position:fixed;top:0;left:0;right:0;padding:10px;display:flex;flex-direction:column;gap:8px;pointer-events:none;z-index:5}
+#top>*{pointer-events:auto}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 10px}
+h1{font-size:14px;font-weight:600;margin:0 8px 0 2px;letter-spacing:.02em;white-space:nowrap}
+h1 span{color:var(--dim);font-weight:400}
+#q{flex:1 1 140px;min-width:120px;max-width:280px;background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+#q::placeholder{color:var(--dim)}
+.btn,.chip{background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:999px;padding:4px 11px;cursor:pointer;font-size:12px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.btn:hover,.chip:hover{background:rgba(255,255,255,.1)}
+.btn[aria-pressed=true]{background:rgba(195,244,0,.16);border-color:rgba(195,244,0,.5)}
+.btn:disabled{opacity:.4;cursor:default}
+.chip[aria-pressed=false]{opacity:.38}
+.chip i{display:inline-block;width:9px;height:9px;border-radius:50%}
+.chip i.ln{width:14px;height:0;border-radius:0;border-top:2px solid}
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.lbl{font:10px var(--mono);color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-right:2px}
+#filters{display:flex;flex-direction:column;gap:8px}
+#bFiltros{display:none}
+@media(max-width:719px){#bFiltros{display:inline-flex}#filters{display:none}#filters.open{display:flex}#top{padding:8px}.row{padding:6px 8px}}
+#hud{position:fixed;left:12px;bottom:10px;font:11px var(--mono);color:var(--dim);z-index:4;pointer-events:none;max-width:60vw}
+#panel{position:fixed;top:0;right:0;bottom:0;width:340px;max-width:100%;z-index:8;padding:16px;overflow:auto;transform:translateX(105%);transition:transform .25s;border-radius:12px 0 0 12px;background:rgba(18,20,28,.72)}
+#panel.open{transform:none}
+#panel h2{margin:0 28px 4px 0;font-size:18px}
+.meta{font:11px var(--mono);color:var(--dim);margin-bottom:12px}
+.x{position:absolute;top:10px;right:10px;width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:rgba(255,255,255,.06);cursor:pointer;font-size:16px;line-height:1}
+dl{margin:0 0 12px}dt{font:10px var(--mono);color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-top:8px}dd{margin:2px 0 0;word-break:break-word}
+h3{font:10px var(--mono);text-transform:uppercase;letter-spacing:.08em;margin:14px 0 6px;display:flex;align-items:center;gap:6px}
+h3 i{display:inline-block;width:14px;border-top:2px solid}
+.cn{display:block;width:100%;text-align:left;background:rgba(255,255,255,.04);border:1px solid transparent;border-radius:8px;padding:6px 8px;margin-bottom:4px;cursor:pointer}
+.cn:hover{background:rgba(255,255,255,.1);border-color:var(--line)}
+.cn small{display:block;color:var(--dim);font-size:11px}
+@media(max-width:640px){
+ #panel{top:auto;left:0;width:100%;height:58vh;border-radius:14px 14px 0 0;transform:translateY(105%)}
+ #panel.open{transform:none}
+ #hud{display:none}
+ h1{width:100%}
+ #q{max-width:none}
+}
+@media(prefers-reduced-motion:reduce){#panel{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="cv" role="img" aria-label="Grafo 3D interactivo del átomo de proyectos de Gonzalo"></canvas>
+<div id="top">
+ <div class="glass row">
+  <h1>Plan ORUS <span>· Grafo</span></h1>
+  <input id="q" type="search" list="nombres" placeholder="Buscar nodo…" aria-label="Buscar nodo por nombre" autocomplete="off">
+  <datalist id="nombres"></datalist>
+  <button class="btn" id="bPuentes" aria-pressed="false">Solo puentes</button>
+  <button class="btn" id="bPausa" aria-pressed="false" aria-label="Pausar animación">Pausa</button>
+  <button class="btn" id="bReset" aria-label="Reiniciar vista">Reiniciar vista</button>
+  <button class="btn" id="bFiltros" aria-expanded="false" aria-controls="filters">Filtros</button>
+ </div>
+ <div id="filters">
+ <div class="glass row">
+  <span class="lbl">Capas</span><div class="chips" id="chCapas" role="group" aria-label="Mostrar u ocultar capas"></div>
+ </div>
+ <div class="glass row">
+  <span class="lbl">Enlaces</span><div class="chips" id="chTipos" role="group" aria-label="Mostrar u ocultar tipos de enlace"></div>
+ </div>
+ </div>
+</div>
+<div id="hud"></div>
+<aside id="panel" class="glass" role="dialog" aria-label="Detalle del nodo" aria-hidden="true">
+ <button class="x" id="pX" aria-label="Cerrar panel">×</button>
+ <div id="pBody"></div>
+</aside>
+<script type="application/json" id="grafo">{
+  "meta": {
+    "nombre": "Grafo ORUS",
+    "version": "1.0",
+    "fecha": "2026-12-01",
+    "autor": "Claude (plan) para Gonzalo Gutiérrez Espinoza",
+    "uso": "Fuente única de relaciones entre proyectos. La leen ORUS, Gemini/Antigravity, Claude, el visor 3D y el front de Vector Community. Se edita aquí y todo lo demás se regenera.",
+    "modelo_visual": "Átomo tipo Chadwick: núcleo (Gonzalo + 2 empresas) y capas orbitales. Los agentes expertos son electrones que saltan entre los nodos de su especialidad.",
+    "tipos_de_enlace": {
+      "dirige": "Gonzalo opera o dirige el nodo",
+      "alianza": "empresas hermanas que dependen una de la otra",
+      "producto_de": "el nodo es un producto o sistema de la empresa",
+      "cliente_de": "el nodo es un cliente o entrega de la empresa",
+      "herramienta": "un nodo se usa como herramienta para operar otro",
+      "puente": "no hay relación directa, pero uno abre mercado, audiencia, tecnología o caja para el otro",
+      "alimenta": "genera contexto, datos o contenido para el otro",
+      "experto_en": "agente experto con acceso al nodo"
+    }
+  },
+  "capas": [
+    {"id": 0, "nombre": "Núcleo", "radio": 0},
+    {"id": 1, "nombre": "Empresas", "radio": 1},
+    {"id": 2, "nombre": "Productos comerciales (prioridad)", "radio": 2},
+    {"id": 3, "nombre": "Infraestructura de IA y control", "radio": 3},
+    {"id": 4, "nombre": "Clientes y entregas", "radio": 4},
+    {"id": 5, "nombre": "Proyectos personales-empresariales", "radio": 5},
+    {"id": 6, "nombre": "Agentes expertos (electrones)", "radio": 6}
+  ],
+  "nodos": [
+    {"id": "gonzalo", "capa": 0, "nombre": "Gonzalo", "tipo": "persona", "rol": "Centro. Autoriza todas las tareas.", "meta": "Hacer rentables dos compañías: marketing y desarrollo"},
+
+    {"id": "vector-inside", "capa": 1, "nombre": "Vector Inside", "tipo": "empresa", "dominio": "vectorinside.com", "rol": "Nodo de conexión: marketing, identidad, narrativa, audiovisual", "meta": "Concepto artístico a nivel Awwwards", "efecto": "lobo", "carpeta": "Vector-Inside-Web3.0", "repo": "VectorInside/Vector-Inside-Web3.0"},
+    {"id": "syborx", "capa": 1, "nombre": "SyborX", "tipo": "empresa", "dominio": "syborx.com", "rol": "Nodo de ejecución: sistemas a la medida", "meta": "Sistema comercial altamente rentable", "efecto": "partículas con glifos", "carpeta": "SyborX 3.0/web-page-syborx-main", "repo": "syborx-git/web-page-syborx"},
+
+    {"id": "integritus", "capa": 2, "nombre": "IntegritUS", "tipo": "producto", "dominio": "integritus.mx", "rubro": "fiscal / compliance para despachos contables", "prioridad": 1, "carpeta": "Integritus System Web", "repo": "syborx-git/IntegritUS"},
+    {"id": "lealtix", "capa": 2, "nombre": "Lealtix", "tipo": "producto", "dominio": "lealtix.com", "rubro": "punto de venta y lealtad para restaurantes y pequeños negocios", "prioridad": 1, "carpeta": "Lealtix", "repo": "7gutes7/Lealtix-Web-SystemBeta"},
+    {"id": "vector-community", "capa": 2, "nombre": "Vector Community", "tipo": "producto", "rubro": "ARM-CRM (Agentic Relationship Management)", "prioridad": 1, "rol": "Herramienta comercial de todo el sistema: leads, pautas, publicaciones, cronogramas", "carpeta": "Vector Inside Community Manager", "repo": "VectorInside/Vector-Community + VectorInside/v-community-backend"},
+    {"id": "simbiotik", "capa": 2, "nombre": "SimbiotiK", "tipo": "proyecto cumbre", "rubro": "música + audiovisual + marketing de alcance mundial", "prioridad": 2, "meta": "Llegar al menos a la mitad de las personas del mundo", "carpeta": "SimbiotiK", "repo": "karlozvx25/simbiotik-web"},
+
+    {"id": "orus", "capa": 3, "nombre": "ORUS", "tipo": "IA", "rol": "IA maestra: tiene el contexto general, propone opciones, avances, alertas y faltantes. No ejecuta sin autorización.", "carpeta": "syborx-orus", "repo": "VectorInside/SyborX-Orus"},
+    {"id": "muse", "capa": 3, "nombre": "Muse / Phone Control", "tipo": "sistema", "rol": "Canal desde el teléfono: Gonzalo autoriza y Muse entrega la instrucción al ejecutor", "carpeta": "phone-control", "repo": "VectorInside/phone-control"},
+    {"id": "gemini-bridge", "capa": 3, "nombre": "GeminiBridge (mac-remote-ai)", "tipo": "producto personal", "rol": "Puente teléfono-Mac con Gemini; candidato a suscripción mensual", "carpeta": "xDev/mac-remote-ai", "repo": "7gutes7/GeminiBridge"},
+    {"id": "master-vector", "capa": 3, "nombre": "Master Vector", "tipo": "IA", "rol": "Agente administrador del conjunto CRM-ARM en clientes"},
+    {"id": "syborx-admin", "capa": 3, "nombre": "syborx.com/admin", "tipo": "sistema", "rol": "Panel administrativo; destino natural del sistema administrativo ORUS"},
+    {"id": "ejecutores", "capa": 3, "nombre": "Ejecutores (Claude · Gemini/Antigravity · Opus trimodelo)", "tipo": "IA", "rol": "Reciben la instrucción ya autorizada y la ejecutan"},
+
+    {"id": "aida", "capa": 4, "nombre": "Aida Vásquez Yarull", "tipo": "cliente", "carpeta": "Aida + Aida-admin"},
+    {"id": "karloz", "capa": 4, "nombre": "Karloz Vázquez", "tipo": "cliente / filosofía de marca", "carpeta": "Karloz-Vazquez-WEBPAGE"},
+    {"id": "bjg-mx", "capa": 4, "nombre": "BJG México", "tipo": "cliente", "carpeta": "Guadarrama Mexico + JGuadarramaMex"},
+    {"id": "bjg-usa", "capa": 4, "nombre": "BJG USA", "tipo": "cliente", "carpeta": "JG USA"},
+    {"id": "synergea", "capa": 4, "nombre": "SynerGEA", "tipo": "cliente", "carpeta": "Synergea"},
+    {"id": "eccelenza", "capa": 4, "nombre": "Eccelenza QS", "tipo": "cliente", "carpeta": "Eccelenza"},
+    {"id": "pinturas-jm", "capa": 4, "nombre": "Pinturas JM", "tipo": "prospecto (sin firmar)", "carpeta": "Pinturas JM + labPaint3d"},
+    {"id": "laboratorios", "capa": 4, "nombre": "Laboratorios (CRM-ARM)", "tipo": "prospecto", "carpeta": "por ubicar"},
+    {"id": "brevemente", "capa": 4, "nombre": "Brevemente", "tipo": "sistema SyborX", "carpeta": "Brevemente", "nota": "fuera de ORUS-dev hasta nuevo aviso"},
+    {"id": "4guard", "capa": 4, "nombre": "4GUARD WMS", "tipo": "sistema SyborX", "carpeta": "4guard", "nota": "fuera de ORUS-dev hasta nuevo aviso"},
+    {"id": "studios", "capa": 4, "nombre": "Vector Inside Studios", "tipo": "línea de servicio", "dominio": "vectorinside.com/studios"},
+
+    {"id": "penguin-mission", "capa": 5, "nombre": "Penguin Mission: Sea Spirit", "tipo": "juego", "carpeta": "Penguin Mission - Sea Spirit"},
+    {"id": "juguetes", "capa": 5, "nombre": "Fábrica de juguetes / prototipos", "tipo": "idea"},
+    {"id": "etsy-printify", "capa": 5, "nombre": "Tienda Etsy + Printify", "tipo": "negocio"},
+    {"id": "mobiliario", "capa": 5, "nombre": "Empresa de mobiliario", "tipo": "negocio"},
+    {"id": "accelemac", "capa": 5, "nombre": "AcceleMac", "tipo": "app", "carpeta": "AcceleMac"},
+    {"id": "generador-3d", "capa": 5, "nombre": "Generador 3D", "tipo": "idea"},
+    {"id": "canal-agencia", "capa": 5, "nombre": "Canal YouTube / redes de la agencia", "tipo": "contenido"},
+    {"id": "curso-ia", "capa": 5, "nombre": "Curso IA jurídico", "tipo": "formación"},
+    {"id": "velvet", "capa": 5, "nombre": "Velvet K-Beauty", "tipo": "negocio"},
+    {"id": "autos", "capa": 5, "nombre": "Compraventa de autos y motos", "tipo": "negocio"},
+    {"id": "musica", "capa": 5, "nombre": "Producción musical", "tipo": "arte"},
+
+    {"id": "ag-finanzas", "capa": 6, "nombre": "Experto en Finanzas", "tipo": "agente"},
+    {"id": "ag-mercadotecnia", "capa": 6, "nombre": "Experto en Mercadotecnia", "tipo": "agente"},
+    {"id": "ag-neuro", "capa": 6, "nombre": "Experto en Neuromarketing y Psicología", "tipo": "agente"},
+    {"id": "ag-sistemas", "capa": 6, "nombre": "Ingeniero en Sistemas", "tipo": "agente"},
+    {"id": "ag-ia", "capa": 6, "nombre": "Ingeniero en IA", "tipo": "agente"},
+    {"id": "ag-ml", "capa": 6, "nombre": "Experto en Machine Learning", "tipo": "agente"},
+    {"id": "ag-cine", "capa": 6, "nombre": "Experto en Cinematografía", "tipo": "agente"},
+    {"id": "ag-grafico", "capa": 6, "nombre": "Experto en Diseño Gráfico", "tipo": "agente"},
+    {"id": "ag-industrial", "capa": 6, "nombre": "Diseñador Industrial", "tipo": "agente"}
+  ],
+  "enlaces": [
+    {"de": "gonzalo", "a": "vector-inside", "tipo": "dirige"},
+    {"de": "gonzalo", "a": "syborx", "tipo": "dirige"},
+    {"de": "vector-inside", "a": "syborx", "tipo": "alianza", "nota": "conexión ↔ ejecución"},
+
+    {"de": "integritus", "a": "syborx", "tipo": "producto_de"},
+    {"de": "lealtix", "a": "syborx", "tipo": "producto_de"},
+    {"de": "vector-community", "a": "vector-inside", "tipo": "producto_de"},
+    {"de": "simbiotik", "a": "vector-inside", "tipo": "producto_de", "nota": "se aloja en Studios"},
+    {"de": "brevemente", "a": "syborx", "tipo": "producto_de"},
+    {"de": "4guard", "a": "syborx", "tipo": "producto_de"},
+    {"de": "studios", "a": "vector-inside", "tipo": "producto_de"},
+    {"de": "master-vector", "a": "vector-inside", "tipo": "producto_de"},
+    {"de": "syborx-admin", "a": "syborx", "tipo": "producto_de"},
+
+    {"de": "vector-community", "a": "vector-inside", "tipo": "herramienta", "nota": "tenant piloto"},
+    {"de": "vector-community", "a": "syborx", "tipo": "herramienta", "nota": "tenant piloto"},
+    {"de": "vector-community", "a": "integritus", "tipo": "herramienta", "nota": "tenant piloto: leads, pautas, publicaciones"},
+    {"de": "vector-community", "a": "lealtix", "tipo": "herramienta", "nota": "tenant piloto"},
+    {"de": "vector-community", "a": "simbiotik", "tipo": "herramienta"},
+    {"de": "master-vector", "a": "vector-community", "tipo": "herramienta"},
+    {"de": "master-vector", "a": "laboratorios", "tipo": "herramienta"},
+
+    {"de": "aida", "a": "vector-inside", "tipo": "cliente_de"},
+    {"de": "karloz", "a": "vector-inside", "tipo": "cliente_de"},
+    {"de": "bjg-mx", "a": "vector-inside", "tipo": "cliente_de"},
+    {"de": "bjg-usa", "a": "vector-inside", "tipo": "cliente_de"},
+    {"de": "synergea", "a": "vector-inside", "tipo": "cliente_de"},
+    {"de": "eccelenza", "a": "vector-inside", "tipo": "cliente_de"},
+    {"de": "pinturas-jm", "a": "syborx", "tipo": "cliente_de"},
+    {"de": "pinturas-jm", "a": "vector-inside", "tipo": "cliente_de"},
+    {"de": "laboratorios", "a": "vector-inside", "tipo": "cliente_de"},
+
+    {"de": "gonzalo", "a": "orus", "tipo": "alimenta"},
+    {"de": "orus", "a": "gonzalo", "tipo": "alimenta", "nota": "opciones, avances, alertas, faltantes"},
+    {"de": "gonzalo", "a": "muse", "tipo": "dirige", "nota": "autoriza cada tarea"},
+    {"de": "muse", "a": "ejecutores", "tipo": "alimenta", "nota": "entrega la instrucción autorizada"},
+    {"de": "ejecutores", "a": "orus", "tipo": "alimenta", "nota": "resultados y bitácoras"},
+    {"de": "gemini-bridge", "a": "muse", "tipo": "herramienta", "nota": "mismo canal teléfono-Mac"},
+    {"de": "orus", "a": "syborx-admin", "tipo": "alimenta", "nota": "el sistema administrativo se monta ahí"},
+
+    {"de": "karloz", "a": "vector-inside", "tipo": "puente", "nota": "filosofía Volvámonos Infinitos alimenta la narrativa de ambas empresas"},
+    {"de": "karloz", "a": "simbiotik", "tipo": "puente", "nota": "repo en su cuenta"},
+    {"de": "eccelenza", "a": "integritus", "tipo": "puente", "nota": "ya es dato real dentro de IntegritUS; caso de éxito"},
+    {"de": "bjg-mx", "a": "integritus", "tipo": "puente", "nota": "despacho jurídico → red de despachos contables y fiscales"},
+    {"de": "bjg-mx", "a": "curso-ia", "tipo": "puente", "nota": "sector jurídico"},
+    {"de": "bjg-mx", "a": "bjg-usa", "tipo": "alianza"},
+    {"de": "synergea", "a": "integritus", "tipo": "puente", "nota": "red empresarial → prospectos B2B"},
+    {"de": "synergea", "a": "lealtix", "tipo": "puente", "nota": "red empresarial → negocios locales"},
+    {"de": "curso-ia", "a": "syborx", "tipo": "puente", "nota": "autoridad en IA → leads de sistemas a la medida"},
+    {"de": "canal-agencia", "a": "vector-community", "tipo": "puente", "nota": "contenido → captación"},
+    {"de": "canal-agencia", "a": "vector-inside", "tipo": "alimenta"},
+    {"de": "musica", "a": "simbiotik", "tipo": "alimenta"},
+    {"de": "simbiotik", "a": "vector-inside", "tipo": "puente", "nota": "caso insignia para Awwwards y portafolio"},
+    {"de": "penguin-mission", "a": "juguetes", "tipo": "puente", "nota": "personajes → producto físico"},
+    {"de": "penguin-mission", "a": "etsy-printify", "tipo": "puente", "nota": "merch bajo demanda antes de fabricar"},
+    {"de": "generador-3d", "a": "penguin-mission", "tipo": "herramienta"},
+    {"de": "generador-3d", "a": "juguetes", "tipo": "herramienta"},
+    {"de": "mobiliario", "a": "juguetes", "tipo": "puente", "nota": "capacidad de fabricación y diseño industrial compartidos"},
+    {"de": "mobiliario", "a": "etsy-printify", "tipo": "puente"},
+    {"de": "pinturas-jm", "a": "generador-3d", "tipo": "puente", "nota": "visor 3D del laboratorio de color"},
+    {"de": "accelemac", "a": "gemini-bridge", "tipo": "puente", "nota": "misma audiencia: usuarios de Mac; venta cruzada"},
+    {"de": "gemini-bridge", "a": "syborx", "tipo": "puente", "nota": "producto de suscripción que demuestra capacidad técnica"},
+    {"de": "lealtix", "a": "vector-community", "tipo": "puente", "nota": "restaurante con lealtad → necesita comunidad y pautas"},
+    {"de": "integritus", "a": "syborx", "tipo": "puente", "nota": "implementación empresarial → contratos a la medida"},
+
+    {"de": "ag-finanzas", "a": "vector-inside", "tipo": "experto_en"},
+    {"de": "ag-finanzas", "a": "syborx", "tipo": "experto_en"},
+    {"de": "ag-finanzas", "a": "integritus", "tipo": "experto_en"},
+    {"de": "ag-finanzas", "a": "lealtix", "tipo": "experto_en"},
+    {"de": "ag-finanzas", "a": "vector-community", "tipo": "experto_en"},
+    {"de": "ag-finanzas", "a": "gemini-bridge", "tipo": "experto_en"},
+    {"de": "ag-mercadotecnia", "a": "vector-inside", "tipo": "experto_en"},
+    {"de": "ag-mercadotecnia", "a": "syborx", "tipo": "experto_en"},
+    {"de": "ag-mercadotecnia", "a": "integritus", "tipo": "experto_en"},
+    {"de": "ag-mercadotecnia", "a": "lealtix", "tipo": "experto_en"},
+    {"de": "ag-mercadotecnia", "a": "vector-community", "tipo": "experto_en"},
+    {"de": "ag-mercadotecnia", "a": "simbiotik", "tipo": "experto_en"},
+    {"de": "ag-neuro", "a": "ag-mercadotecnia", "tipo": "alimenta"},
+    {"de": "ag-neuro", "a": "simbiotik", "tipo": "experto_en"},
+    {"de": "ag-neuro", "a": "vector-inside", "tipo": "experto_en"},
+    {"de": "ag-sistemas", "a": "orus", "tipo": "experto_en"},
+    {"de": "ag-sistemas", "a": "syborx", "tipo": "experto_en"},
+    {"de": "ag-sistemas", "a": "integritus", "tipo": "experto_en"},
+    {"de": "ag-sistemas", "a": "lealtix", "tipo": "experto_en"},
+    {"de": "ag-sistemas", "a": "vector-community", "tipo": "experto_en"},
+    {"de": "ag-ia", "a": "orus", "tipo": "experto_en"},
+    {"de": "ag-ia", "a": "muse", "tipo": "experto_en"},
+    {"de": "ag-ia", "a": "gemini-bridge", "tipo": "experto_en"},
+    {"de": "ag-ia", "a": "master-vector", "tipo": "experto_en"},
+    {"de": "ag-ml", "a": "orus", "tipo": "experto_en"},
+    {"de": "ag-ml", "a": "ag-ia", "tipo": "alimenta"},
+    {"de": "ag-cine", "a": "simbiotik", "tipo": "experto_en"},
+    {"de": "ag-cine", "a": "canal-agencia", "tipo": "experto_en"},
+    {"de": "ag-cine", "a": "vector-inside", "tipo": "experto_en"},
+    {"de": "ag-grafico", "a": "ag-cine", "tipo": "alimenta"},
+    {"de": "ag-grafico", "a": "vector-inside", "tipo": "experto_en"},
+    {"de": "ag-grafico", "a": "vector-community", "tipo": "experto_en"},
+    {"de": "ag-grafico", "a": "etsy-printify", "tipo": "experto_en"},
+    {"de": "ag-industrial", "a": "juguetes", "tipo": "experto_en"},
+    {"de": "ag-industrial", "a": "mobiliario", "tipo": "experto_en"},
+    {"de": "ag-industrial", "a": "ag-cine", "tipo": "alimenta", "nota": "props y producto en pantalla"}
+  ],
+  "restricciones": [
+    "LEVA: cero contacto. No aparece como nodo y ningún agente se conecta a ella.",
+    "Brevemente y 4GUARD: visibles en el grafo, fuera de los agentes de desarrollo de ORUS hasta nuevo aviso.",
+    "Pinturas JM: sin firmar; no mostrar en material público.",
+    "Toda tarea pasa por Gonzalo antes de ejecutarse."
+  ]
+}</script>
+<script>
+(function(){
+'use strict';
+var G=JSON.parse(document.getElementById('grafo').textContent);
+var reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+var cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+var TAU=Math.PI*2;
+var CAPA_COL=['#fff1d6','#c3f400','#80b8ff','#5ee0e8','#8fa3b8','#ffb547','#ffffff'];
+var CAPA_SHORT=['Núcleo','Empresas','Productos','IA y control','Clientes','Personales','Agentes'];
+var TIPO_COL={dirige:'#ffe4b0',alianza:'#e6c76a',producto_de:'#80b8ff',cliente_de:'#9fb4cc',herramienta:'#5ee0e8',puente:'#ff7ad9',alimenta:'#7be0a0',experto_en:'#cfd2dc'};
+var TIPO_LBL={dirige:'Dirige',alianza:'Alianza',producto_de:'Producto de',cliente_de:'Cliente de',herramienta:'Herramienta',puente:'Puente',alimenta:'Alimenta',experto_en:'Experto en'};
+var TIPOS=Object.keys(TIPO_COL);
+var NSIZE=[16,13,9,7.5,6.5,6,3];
+var RAD={2:200,3:270,4:340,5:410,6:480};
+var SPD={2:0.05,3:-0.04,4:0.03,5:-0.022,6:0.13};
+var TILT={2:[0.35,0.1],3:[-0.55,0.4],4:[0.85,-0.3],5:[-0.25,-0.75],6:[1.15,0.6]};
+var CAMD=1500;
+
+// ---- datos
+var N=G.nodos,E=G.enlaces,idx={};
+var i,j;
+for(i=0;i<N.length;i++)idx[N[i].id]=i;
+var byCapa={};
+for(i=0;i<N.length;i++){var c=N[i].capa;(byCapa[c]=byCapa[c]||[]).push(i);N[i]._i=i}
+var PX=new Float32Array(N.length),PY=new Float32Array(N.length),PZ=new Float32Array(N.length);
+var SX=new Float32Array(N.length),SY=new Float32Array(N.length),SP=new Float32Array(N.length),SR=new Float32Array(N.length);
+var ANG0=new Float32Array(N.length);
+for(var cc in byCapa){var arr=byCapa[cc];for(j=0;j<arr.length;j++)ANG0[arr[j]]=j/arr.length*TAU+(+cc)*0.7}
+var adj=N.map(function(){return[]});
+var EA=new Int16Array(E.length),EB=new Int16Array(E.length);
+for(i=0;i<E.length;i++){EA[i]=idx[E[i].de];EB[i]=idx[E[i].a];adj[EA[i]].push(i);adj[EB[i]].push(i)}
+var bridgeNode=new Uint8Array(N.length);
+for(i=0;i<E.length;i++)if(E[i].tipo==='puente'){bridgeNode[EA[i]]=1;bridgeNode[EB[i]]=1}
+
+// ---- estado
+var layerOn=[1,1,1,1,1,1,1],typeOn={};
+TIPOS.forEach(function(t){typeOn[t]=t!=='experto_en'});
+var soloPuentes=false,paused=reduce,tAnim=0,yaw=0.45,pitch=0.38,zoom=1;
+var hover=-1,sel=-1,match=null;
+var W=0,H=0,dpr=1;
+var nbr=new Uint8Array(N.length),order=[];
+for(i=0;i<N.length;i++)order.push(i);
+var ringPts=[];for(i=0;i<=72;i++)ringPts.push(i/72*TAU);
+
+// ---- UI
+function el(t,cls,txt){var e=document.createElement(t);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
+var chCapas=document.getElementById('chCapas'),chTipos=document.getElementById('chTipos');
+CAPA_SHORT.forEach(function(nm,k){
+ var b=el('button','chip');b.type='button';b.setAttribute('aria-pressed','true');
+ var d=el('i');d.style.background=CAPA_COL[k];b.appendChild(d);b.appendChild(document.createTextNode(nm));
+ b.addEventListener('click',function(){layerOn[k]=layerOn[k]?0:1;b.setAttribute('aria-pressed',layerOn[k]?'true':'false');if(sel>=0&&!layerOn[N[sel].capa])closePanel()});
+ chCapas.appendChild(b)});
+TIPOS.forEach(function(t){
+ var b=el('button','chip');b.type='button';b.setAttribute('aria-pressed',typeOn[t]?'true':'false');
+ var d=el('i','ln');d.style.borderTopColor=TIPO_COL[t];if(t==='puente')d.style.borderTopStyle='dotted';b.appendChild(d);b.appendChild(document.createTextNode(TIPO_LBL[t]));
+ b.addEventListener('click',function(){typeOn[t]=!typeOn[t];b.setAttribute('aria-pressed',typeOn[t]?'true':'false')});
+ chTipos.appendChild(b)});
+var dl=document.getElementById('nombres');
+N.forEach(function(n){var o=document.createElement('option');o.value=n.nombre;dl.appendChild(o)});
+var bF=document.getElementById('bFiltros'),fil=document.getElementById('filters'),topEl=document.getElementById('top'),topH=0;
+bF.addEventListener('click',function(){var o=!fil.classList.contains('open');fil.classList.toggle('open',o);bF.setAttribute('aria-expanded',o?'true':'false');measure()});
+function measure(){topH=topEl.getBoundingClientRect().bottom}
+var bP=document.getElementById('bPuentes'),bPa=document.getElementById('bPausa'),bR=document.getElementById('bReset');
+bP.addEventListener('click',function(){soloPuentes=!soloPuentes;bP.setAttribute('aria-pressed',soloPuentes?'true':'false')});
+function setPause(v){paused=v;bPa.setAttribute('aria-pressed',v?'true':'false');bPa.textContent=v?'Reanudar':'Pausa';bPa.setAttribute('aria-label',v?'Reanudar animación':'Pausar animación')}
+setPause(paused);
+bPa.addEventListener('click',function(){setPause(!paused)});
+bR.addEventListener('click',resetView);
+document.getElementById('hud').textContent=N.length+' nodos · '+E.length+' enlaces · arrastra para rotar · rueda o pellizco para zoom · doble clic reinicia';
+var q=document.getElementById('q');
+q.addEventListener('input',function(){
+ var v=q.value.trim().toLowerCase();
+ if(!v){match=null;return}
+ match=new Uint8Array(N.length);var any=0;
+ N.forEach(function(n,k){if(n.nombre.toLowerCase().indexOf(v)>=0){match[k]=1;any=1}});
+ if(!any)match=new Uint8Array(N.length)});
+q.addEventListener('keydown',function(e){
+ if(e.key==='Enter'){var v=q.value.trim().toLowerCase();if(!v)return;
+  var f=-1;for(var k=0;k<N.length;k++){if(N[k].nombre.toLowerCase()===v){f=k;break}}
+  if(f<0)for(k=0;k<N.length;k++){if(N[k].nombre.toLowerCase().indexOf(v)>=0){f=k;break}}
+  if(f>=0)selectNode(f)}
+ if(e.key==='Escape'){q.value='';match=null}});
+q.addEventListener('change',function(){var v=q.value.trim().toLowerCase();for(var k=0;k<N.length;k++)if(N[k].nombre.toLowerCase()===v){selectNode(k);break}});
+
+// ---- panel
+var panel=document.getElementById('panel'),pBody=document.getElementById('pBody');
+var FIELDS=[['rol','Rol'],['meta','Meta'],['rubro','Rubro'],['dominio','Dominio'],['carpeta','Carpeta'],['repo','Repo'],['nota','Nota'],['prioridad','Prioridad']];
+function selectNode(k){
+ if(!layerOn[N[k].capa]){layerOn[N[k].capa]=1;chCapas.children[N[k].capa].setAttribute('aria-pressed','true')}
+ sel=k;renderPanel(k);panel.classList.add('open');panel.setAttribute('aria-hidden','false')}
+function closePanel(){sel=-1;panel.classList.remove('open');panel.setAttribute('aria-hidden','true')}
+document.getElementById('pX').addEventListener('click',closePanel);
+document.addEventListener('keydown',function(e){if(e.key==='Escape'&&sel>=0)closePanel()});
+function renderPanel(k){
+ var n=N[k];pBody.textContent='';
+ pBody.appendChild(el('h2',null,n.nombre));
+ var capaNm=(G.capas[n.capa]&&G.capas[n.capa].nombre)||'';
+ pBody.appendChild(el('div','meta',n.tipo+' · capa '+n.capa+(capaNm?' · '+capaNm:'')));
+ var d=el('dl'),has=0;
+ FIELDS.forEach(function(f){if(n[f[0]]!=null&&n[f[0]]!==''){has=1;d.appendChild(el('dt',null,f[1]));d.appendChild(el('dd',null,String(n[f[0]])))}});
+ if(has)pBody.appendChild(d);
+ var groups={};
+ adj[k].forEach(function(ei){var e=E[ei],out=EA[ei]===k,o=out?EB[ei]:EA[ei];(groups[e.tipo]=groups[e.tipo]||[]).push({o:o,out:out,nota:e.nota})});
+ pBody.appendChild(el('h3',null,'Conexiones ('+adj[k].length+')'));
+ TIPOS.forEach(function(t){
+  var g=groups[t];if(!g)return;
+  var h=el('h3');var ln=el('i');ln.style.borderTopColor=TIPO_COL[t];if(t==='puente')ln.style.borderTopStyle='dotted';h.appendChild(ln);
+  h.appendChild(document.createTextNode(TIPO_LBL[t]+' · '+g.length));pBody.appendChild(h);
+  g.forEach(function(c){
+   var b=el('button','cn');b.type='button';
+   b.appendChild(document.createTextNode((c.out?'→ ':'← ')+N[c.o].nombre));
+   if(c.nota)b.appendChild(el('small',null,c.nota));
+   b.addEventListener('click',function(){selectNode(c.o)});pBody.appendChild(b)})});
+ panel.scrollTop=0}
+
+// ---- cámara
+function resetView(){yaw=0.45;pitch=0.38;zoom=1}
+function resize(){
+ dpr=Math.min(window.devicePixelRatio||1,3);W=window.innerWidth;H=window.innerHeight;
+ cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);measure()}
+window.addEventListener('resize',resize);resize();if(window.ResizeObserver)new ResizeObserver(measure).observe(topEl);
+var cy,sy_,cp,sp_,scale,cyc=0;
+function project(x,y,z,k){
+ var x1=x*cy+z*sy_,z1=-x*sy_+z*cy;
+ var y2=y*cp-z1*sp_,z2=y*sp_+z1*cp;
+ var p=CAMD/(CAMD+z2);
+ SX[k]=W*0.5+x1*p*scale;SY[k]=cyc+y2*p*scale;SP[k]=p;PZ[k]=z2}
+// fuera de índices de nodos usamos un scratch
+var scr={x:0,y:0,p:1};
+function projScr(x,y,z){
+ var x1=x*cy+z*sy_,z1=-x*sy_+z*cy;
+ var y2=y*cp-z1*sp_,z2=y*sp_+z1*cp;
+ var p=CAMD/(CAMD+z2);
+ scr.x=W*0.5+x1*p*scale;scr.y=cyc+y2*p*scale;scr.p=p;return z2}
+function planePos(capa,ang,out){
+ var r=RAD[capa],lx=r*Math.cos(ang),lz=r*Math.sin(ang),t=TILT[capa];
+ var y1=-lz*Math.sin(t[0]),z1=lz*Math.cos(t[0]);
+ out[0]=lx*Math.cos(t[1])-y1*Math.sin(t[1]);
+ out[1]=lx*Math.sin(t[1])+y1*Math.cos(t[1]);
+ out[2]=z1}
+var tmp=[0,0,0];
+function depthA(z){var a=0.4+0.6*(1-(z+500)/1000);return a<0.2?0.2:a>1?1:a}
+function edgeVisible(e){
+ return layerOn[N[EA[e]].capa]&&layerOn[N[EB[e]].capa]&&typeOn[E[e].tipo]&&(!soloPuentes||E[e].tipo==='puente')}
+
+// ---- dibujo
+var last=0;
+function frame(ts){
+ var dt=Math.min((ts-last)/1000,0.1);last=ts;
+ if(!paused){tAnim+=dt;if(hover<0&&sel<0&&!dragging)yaw+=dt*0.035}
+ cy=Math.cos(yaw);sy_=Math.sin(yaw);cp=Math.cos(pitch);sp_=Math.sin(pitch);
+ var availH=Math.max(H-topH-8,100);cyc=topH+availH*0.5+4;scale=Math.min(W,availH)/1150*zoom;
+ ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
+ // posiciones
+ for(var k=0;k<N.length;k++){
+  var n=N[k],x=0,y=0,z=0;
+  if(n.capa===1){x=(n.id==='syborx'?1:-1)*115}
+  else if(n.capa>=2){planePos(n.capa,ANG0[k]+tAnim*SPD[n.capa],tmp);x=tmp[0];y=tmp[1];z=tmp[2]}
+  project(x,y,z,k)}
+ // foco
+ var f=hover>=0?hover:sel;
+ nbr.fill(0);
+ if(f>=0){nbr[f]=1;var a=adj[f];for(k=0;k<a.length;k++){nbr[EA[a[k]]]=1;nbr[EB[a[k]]]=1}}
+ // órbitas
+ ctx.lineWidth=1;ctx.setLineDash([]);
+ for(var c=2;c<=6;c++){
+  if(!layerOn[c])continue;
+  ctx.beginPath();
+  for(var s=0;s<ringPts.length;s++){planePos(c,ringPts[s],tmp);projScr(tmp[0],tmp[1],tmp[2]);if(s)ctx.lineTo(scr.x,scr.y);else ctx.moveTo(scr.x,scr.y)}
+  ctx.strokeStyle='rgba(255,255,255,0.06)';ctx.stroke()}
+ // enlaces
+ for(var e=0;e<E.length;e++){
+  if(!edgeVisible(e))continue;
+  var A=EA[e],B=EB[e],t=E[e].tipo,hi=f>=0&&(A===f||B===f);
+  var al=0.2*depthA((PZ[A]+PZ[B])*0.5);
+  if(f>=0)al=hi?0.9:0.025;
+  else if(match)al=(match[A]||match[B])?0.6:0.03;
+  ctx.globalAlpha=al;ctx.strokeStyle=TIPO_COL[t];ctx.lineWidth=hi?1.6:1;
+  ctx.setLineDash(t==='puente'?[2,5]:[]);
+  ctx.beginPath();ctx.moveTo(SX[A],SY[A]);ctx.lineTo(SX[B],SY[B]);ctx.stroke()}
+ ctx.setLineDash([]);
+ // pulsos
+ if(!reduce){
+  ctx.fillStyle=TIPO_COL.puente;
+  for(e=0;e<E.length;e++){
+   if(E[e].tipo!=='puente'||!edgeVisible(e))continue;
+   A=EA[e];B=EB[e];
+   if(f>=0&&A!==f&&B!==f)continue;
+   var u=(tAnim*0.22+e*0.137)%1;
+   ctx.globalAlpha=f>=0?0.95:0.6;
+   ctx.beginPath();ctx.arc(SX[A]+(SX[B]-SX[A])*u,SY[A]+(SY[B]-SY[A])*u,2.2,0,TAU);ctx.fill()}}
+ // nodos por profundidad
+ order.sort(function(p,q2){return PZ[q2]-PZ[p]});
+ var zs=Math.sqrt(zoom);
+ ctx.textBaseline='middle';
+ for(var o=0;o<order.length;o++){
+  k=order[o];n=N[k];
+  if(!layerOn[n.capa])continue;
+  var al2=depthA(PZ[k]);
+  if(f>=0)al2=nbr[k]?1:0.14;
+  else if(match)al2=match[k]?1:0.14;
+  else if(soloPuentes&&!bridgeNode[k])al2*=0.3;
+  var r=NSIZE[n.capa]*SP[k]*zs*(W<500?0.8:1);
+  var col=n.capa===1?(n.id==='syborx'?'#aa8bfb':'#c3f400'):CAPA_COL[n.capa];
+  ctx.globalAlpha=al2;
+  if(n.capa===6){ctx.globalAlpha=al2*0.22;ctx.fillStyle=col;ctx.beginPath();ctx.arc(SX[k],SY[k],r*2.6,0,TAU);ctx.fill();ctx.globalAlpha=al2}
+  ctx.fillStyle=col;ctx.beginPath();ctx.arc(SX[k],SY[k],r,0,TAU);ctx.fill();
+  if(n.id==='syborx'){ctx.strokeStyle='#e6c76a';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(SX[k],SY[k],r+3,0,TAU);ctx.stroke()}
+  else if(n.capa===0){ctx.strokeStyle=col;ctx.lineWidth=1;ctx.globalAlpha=al2*0.5;ctx.beginPath();ctx.arc(SX[k],SY[k],r+5,0,TAU);ctx.stroke();ctx.globalAlpha=al2}
+  if(k===sel||k===hover){ctx.strokeStyle='#fff';ctx.lineWidth=1.2;ctx.beginPath();ctx.arc(SX[k],SY[k],r+4,0,TAU);ctx.stroke()}
+  var showL=n.capa<=2||zoom>1.5||(f>=0&&nbr[k])||(match&&match[k]);
+  if(showL&&al2>0.3){
+   ctx.globalAlpha=al2*(n.capa<=2?0.92:0.8);ctx.fillStyle='#e9eaf0';
+   ctx.font=(n.capa<=1?'600 13px':'11px')+' system-ui,sans-serif';
+   if(n.capa===0){ctx.textAlign='center';ctx.fillText(n.nombre,SX[k],SY[k]-r-12)}
+   else if(n.id==='vector-inside'){ctx.textAlign='right';ctx.fillText(n.nombre,SX[k]-r-8,SY[k])}
+   else{ctx.textAlign='left';ctx.fillText(n.nombre,SX[k]+r+8,SY[k])}}}
+ ctx.globalAlpha=1;
+ requestAnimationFrame(frame)}
+
+// ---- interacción
+var ptrs=new Map(),dragging=false,moved=false,sx0=0,sy0=0,pinchD=0,pinchZ=1,lastTap=0,lastTx=0,lastTy=0;
+function pick(px,py){
+ var best=-1,bd=1e9;
+ for(var k=0;k<N.length;k++){
+  if(!layerOn[N[k].capa])continue;
+  if(soloPuentes&&!bridgeNode[k])continue;
+  var r=Math.max(NSIZE[N[k].capa]*SP[k]*Math.sqrt(zoom),3)+(ptrs.size&&lastType==='touch'?12:6);
+  var dx=SX[k]-px,dy=SY[k]-py,d=dx*dx+dy*dy;
+  if(d<r*r&&(d<bd||(PZ[k]<PZ[best]&&d<bd*1.5))){bd=d;best=k}}
+ return best}
+var lastType='mouse';
+function dist2(){var a=Array.from(ptrs.values());return Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)}
+cv.addEventListener('pointerdown',function(e){
+ lastType=e.pointerType;cv.setPointerCapture(e.pointerId);
+ ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(ptrs.size===1){dragging=true;moved=false;sx0=e.clientX;sy0=e.clientY;cv.classList.add('drag')}
+ else if(ptrs.size===2){pinchD=dist2();pinchZ=zoom;moved=true}});
+cv.addEventListener('pointermove',function(e){
+ var p=ptrs.get(e.pointerId);
+ if(!p){if(e.pointerType==='mouse'){hover=pick(e.clientX,e.clientY);cv.classList.toggle('hov',hover>=0)}return}
+ var dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;
+ if(ptrs.size===2){if(pinchD>0)zoom=Math.max(0.5,Math.min(4,pinchZ*dist2()/pinchD));return}
+ if(!moved&&Math.hypot(e.clientX-sx0,e.clientY-sy0)>5)moved=true;
+ if(moved){yaw+=dx*0.006;pitch=Math.max(-1.45,Math.min(1.45,pitch+dy*0.006))}});
+function up(e){
+ var had=ptrs.delete(e.pointerId);if(!had)return;
+ cv.classList.remove('drag');
+ if(ptrs.size===0){dragging=false;
+  if(!moved&&e.type==='pointerup'){
+   var now=performance.now();
+   if(e.pointerType==='touch'&&now-lastTap<320&&Math.hypot(e.clientX-lastTx,e.clientY-lastTy)<30){resetView();lastTap=0;return}
+   lastTap=now;lastTx=e.clientX;lastTy=e.clientY;
+   var k=pick(e.clientX,e.clientY);
+   if(k>=0)selectNode(k);else if(sel>=0)closePanel();
+   if(e.pointerType==='touch')hover=-1}
+  }else if(ptrs.size===1){var r=Array.from(ptrs.values())[0];sx0=r.x;sy0=r.y}}
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+cv.addEventListener('pointerleave',function(e){if(e.pointerType==='mouse'&&!ptrs.size){hover=-1;cv.classList.remove('hov')}});
+cv.addEventListener('dblclick',function(e){if(e.pointerType!=='touch')resetView()});
+cv.addEventListener('wheel',function(e){e.preventDefault();zoom=Math.max(0.5,Math.min(4,zoom*Math.exp(-e.deltaY*0.0015)))},{passive:false});
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

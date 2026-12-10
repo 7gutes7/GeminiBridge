@@ -10,14 +10,14 @@ export function QuickActionsBar({ onAction, onOpenApps, disabled }) {
       icon: Camera,
       tool: 'tomar_captura',
       args: {},
-      color: 'text-blue-400'
+      color: 'text-[#80b8ff]'
     },
     {
       id: 'apps',
       label: 'Apps',
       icon: LayoutGrid,
       onClick: onOpenApps,
-      color: 'text-indigo-400'
+      color: 'text-neutral-300'
     },
     {
       id: 'antigravity',
@@ -25,7 +25,7 @@ export function QuickActionsBar({ onAction, onOpenApps, disabled }) {
       icon: Terminal,
       tool: 'abrir_app_bundle',
       args: { bundleId: 'com.google.antigravity-ide' },
-      color: 'text-purple-400'
+      color: 'text-[#d9b963]'
     },
     {
       id: 'read-antigravity',
@@ -34,7 +34,7 @@ export function QuickActionsBar({ onAction, onOpenApps, disabled }) {
       icon: FileText,
       tool: 'leer_respuesta_antigravity',
       args: {},
-      color: 'text-violet-400'
+      color: 'text-[#80b8ff]'
     },
     {
       id: 'finder',
@@ -42,7 +42,7 @@ export function QuickActionsBar({ onAction, onOpenApps, disabled }) {
       icon: Folder,
       tool: 'abrir_app_bundle',
       args: { bundleId: 'com.apple.finder' },
-      color: 'text-amber-400'
+      color: 'text-neutral-300'
     },
     {
       id: 'enter',
@@ -50,7 +50,7 @@ export function QuickActionsBar({ onAction, onOpenApps, disabled }) {
       icon: CornerDownLeft,
       tool: 'atajo_teclado',
       args: { tecla: 'return' },
-      color: 'text-emerald-400'
+      color: 'text-neutral-300'
     },
     {
       id: 'escape',
@@ -66,7 +66,7 @@ export function QuickActionsBar({ onAction, onOpenApps, disabled }) {
       icon: Save,
       tool: 'atajo_teclado',
       args: { tecla: 's', modificadores: ['command'] },
-      color: 'text-cyan-400'
+      color: 'text-neutral-300'
     },
     {
       id: 'lock',
@@ -79,7 +79,7 @@ export function QuickActionsBar({ onAction, onOpenApps, disabled }) {
   ];
 
   return (
-    <div className="w-full overflow-x-auto no-scrollbar py-2 px-3 border-t border-white/5 bg-black/40 backdrop-blur-md">
+    <div className="shrink-0 w-full overflow-x-auto no-scrollbar py-2 px-4 border-t border-white/10 bg-[#0b0c10]/80 backdrop-blur-[18px] select-none">
       <div className="flex items-center gap-2 min-w-max">
         {actions.map((act) => {
           const IconComponent = act.icon;
@@ -96,7 +96,7 @@ export function QuickActionsBar({ onAction, onOpenApps, disabled }) {
               }}
               disabled={disabled}
               aria-label={act.ariaLabel || act.label}
-              className="glass-pill flex items-center gap-1.5 px-3 py-2.5 min-h-[44px] rounded-xl text-xs font-medium text-neutral-200 active:scale-95 disabled:opacity-40 transition-all shadow-sm"
+              className="glass-pill flex items-center gap-2 px-3 py-2 min-h-[44px] rounded-2xl text-xs font-semibold text-neutral-200 active:scale-95 disabled:opacity-40 transition-all"
             >
               <IconComponent className={`w-3.5 h-3.5 ${act.color}`} />
               <span>{act.label}</span>

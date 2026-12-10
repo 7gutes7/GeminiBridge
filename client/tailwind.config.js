@@ -6,21 +6,33 @@ export default {
   ],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ['Inter', 'Plus Jakarta Sans', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'sans-serif'],
+        display: ['Montserrat', 'Inter', 'Plus Jakarta Sans', 'sans-serif'],
+        mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
+      },
       colors: {
-        background: '#09090b',
-        surface: 'rgba(255, 255, 255, 0.04)',
-        'surface-border': 'rgba(255, 255, 255, 0.08)',
-        'glass-hover': 'rgba(255, 255, 255, 0.08)',
+        background: '#0b0c10',
+        surface: 'rgba(255, 255, 255, 0.06)',
+        'surface-border': 'rgba(255, 255, 255, 0.10)',
+        'glass-hover': 'rgba(255, 255, 255, 0.10)',
         accent: {
-          blue: '#3b82f6',
-          purple: '#8b5cf6',
+          primary: '#aa8bfb',
+          gold: '#d9b963',
+          data: '#80b8ff',
+          blue: '#80b8ff',
+          purple: '#aa8bfb',
           emerald: '#10b981',
           rose: '#f43f5e'
         }
       },
       backdropBlur: {
-        xl: '20px',
-        '2xl': '40px'
+        lg: '18px',
+        xl: '18px',
+        '2xl': '20px'
+      },
+      borderRadius: {
+        glass: '16px'
       }
     },
   },

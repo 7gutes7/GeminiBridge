@@ -1,5 +1,6 @@
 // client/src/components/ScreenViewer.jsx
 import React, { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Maximize2, X, MousePointer, RefreshCw, ZoomIn, ZoomOut } from 'lucide-react';
 
 const CLICK_TYPES = [
@@ -74,16 +75,16 @@ export function ScreenViewer({
   // Renderizado en línea en el chat
   if (inline) {
     return (
-      <div className="relative mt-2.5 rounded-2xl overflow-hidden bg-black group border border-white/10 shadow-lg">
+      <div className="relative mt-4 rounded-2xl overflow-hidden bg-[#0b0c10] group border border-white/10">
         <img
           src={imageUrl}
           alt="Captura de Mac"
-          className="w-full h-auto max-h-56 object-contain bg-black cursor-pointer"
+          className="w-full h-auto max-h-56 object-contain bg-[#0b0c10] cursor-pointer"
           onClick={() => setIsOpen(true)}
           loading="lazy"
         />
-        <div className="flex items-center justify-between px-3 py-1.5 bg-neutral-950/90 border-t border-white/10">
-          <span className="text-xs font-mono text-neutral-300">
+        <div className="flex items-center justify-between px-4 py-2 bg-[#0b0c10]/90 border-t border-white/10">
+          <span className="text-xs font-mono text-[#80b8ff]">
             {screenSize.width}×{screenSize.height}
           </span>
           <button
@@ -91,7 +92,7 @@ export function ScreenViewer({
             onClick={() => setIsOpen(true)}
             aria-label="Expandir pantalla completa"
             title="Expandir pantalla completa"
-            className="min-w-[44px] min-h-[44px] -my-1 flex items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20 transition active:scale-95"
+            className="min-w-[44px] min-h-[44px] -my-1 flex items-center justify-center rounded-2xl bg-white/[0.06] border border-white/10 text-white hover:bg-white/[0.12] transition active:scale-95"
           >
             <Maximize2 className="w-4 h-4" />
           </button>
@@ -123,9 +124,9 @@ export function ScreenViewer({
       <button
         type="button"
         onClick={() => setIsOpen(true)}
-        className="glass-pill min-h-[44px] flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-neutral-300 rounded-xl"
+        className="glass-pill min-h-[44px] flex items-center gap-2 px-3 py-2 text-xs font-semibold text-neutral-300 rounded-2xl"
       >
-        <Maximize2 className="w-3.5 h-3.5 text-blue-400" />
+        <Maximize2 className="w-3.5 h-3.5 text-[#80b8ff]" />
         <span>Ver Pantalla</span>
       </button>
 
@@ -190,26 +191,26 @@ function FullScreenModal({
     };
   }, [onClose]);
 
-  return (
+  const modalContent = (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Visor de pantalla completa"
-      className="fixed inset-0 z-50 flex flex-col bg-black/95 select-none animate-fadeIn"
+      className="fixed inset-0 z-50 flex flex-col bg-[#0b0c10]/95 select-none animate-fadeIn"
     >
       {/* Barra superior con controles */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-neutral-900/90 border-b border-white/10 z-10">
-        <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-[#0b0c10]/90 backdrop-blur-[18px] border-b border-white/10 z-10">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Toggle Tap-to-Click */}
           <button
             ref={firstBtnRef}
             type="button"
             onClick={() => setTapToClick(!tapToClick)}
             aria-label={tapToClick ? 'Desactivar Tap-to-Click' : 'Activar Tap-to-Click'}
-            className={`min-h-[44px] flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all ${
+            className={`min-h-[44px] flex items-center gap-1.5 px-3 py-2 rounded-2xl text-xs font-semibold transition-all ${
               tapToClick
-                ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/30'
-                : 'bg-white/10 text-neutral-300 hover:text-white'
+                ? 'bg-[#aa8bfb] text-[#0b0c10]'
+                : 'bg-white/[0.06] border border-white/10 text-neutral-300 hover:text-white'
             }`}
           >
             <MousePointer className="w-3.5 h-3.5" />
@@ -220,17 +221,17 @@ function FullScreenModal({
           <div
             role="group"
             aria-label="Tipo de clic"
-            className="flex items-center bg-white/5 rounded-xl border border-white/10 p-0.5"
+            className="flex items-center bg-white/[0.06] rounded-2xl border border-white/10 p-0.5"
           >
             {CLICK_TYPES.map((ct) => (
               <button
                 key={ct.id}
                 type="button"
                 onClick={() => setClickType(ct.id)}
-                className={`min-h-[40px] px-2.5 rounded-lg text-xs font-medium transition ${
+                className={`min-h-[40px] px-2.5 rounded-xl text-xs font-semibold transition ${
                   clickType === ct.id
-                    ? 'bg-blue-600 text-white'
-                    : 'text-neutral-300 hover:text-white'
+                    ? 'bg-[#aa8bfb]/25 text-[#aa8bfb]'
+                    : 'text-neutral-300 hover:text-white font-normal'
                 }`}
               >
                 {ct.label}
@@ -239,26 +240,26 @@ function FullScreenModal({
           </div>
 
           {statusMessage && (
-            <span className="text-xs font-mono text-emerald-400 bg-emerald-950/70 border border-emerald-800 px-2.5 py-1.5 rounded-lg">
+            <span className="text-xs font-mono text-[#80b8ff] bg-[#80b8ff]/10 border border-[#80b8ff]/30 px-2.5 py-1.5 rounded-2xl">
               {statusMessage}
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-2">
           {onRefresh && (
             <button
               type="button"
               onClick={onRefresh}
               aria-label="Refrescar captura"
               title="Refrescar captura"
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-white/10 text-neutral-300 hover:text-white hover:bg-white/20 transition active:scale-95"
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-2xl bg-white/[0.06] border border-white/10 text-neutral-300 hover:text-white hover:bg-white/15 transition active:scale-95"
             >
               <RefreshCw className="w-4 h-4" />
             </button>
           )}
 
-          <div className="flex items-center bg-white/5 rounded-xl border border-white/10 p-0.5">
+          <div className="flex items-center bg-white/[0.06] rounded-2xl border border-white/10 p-0.5">
             <button
               type="button"
               onClick={() => setZoomLevel((z) => Math.max(0.75, Number((z - 0.25).toFixed(2))))}
@@ -268,7 +269,7 @@ function FullScreenModal({
             >
               <ZoomOut className="w-4 h-4" />
             </button>
-            <span className="text-xs font-mono px-1.5 text-neutral-200">
+            <span className="text-xs font-mono px-2 text-[#80b8ff]">
               {Math.round(zoomLevel * 100)}%
             </span>
             <button
@@ -287,7 +288,7 @@ function FullScreenModal({
             onClick={onClose}
             aria-label="Cerrar visor de pantalla"
             title="Cerrar"
-            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-white/10 text-neutral-300 hover:text-white hover:bg-rose-500/30 transition active:scale-95"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-2xl bg-white/[0.06] border border-white/10 text-neutral-300 hover:text-white hover:bg-rose-500/30 transition active:scale-95"
           >
             <X className="w-4 h-4" />
           </button>
@@ -295,7 +296,7 @@ function FullScreenModal({
       </div>
 
       {/* Área interactiva del visor con scroll real por ancho */}
-      <div className="relative flex-1 overflow-auto p-2 bg-[#050507]">
+      <div className="relative flex-1 overflow-auto p-2 bg-[#0b0c10]">
         <div
           className="relative mx-auto"
           style={{ width: `${zoomLevel * 100}%`, maxWidth: 'none' }}
@@ -305,7 +306,7 @@ function FullScreenModal({
             src={imageUrl}
             alt="Pantalla completa interactiva"
             onClick={handleImageClick}
-            className={`w-full h-auto object-contain rounded-lg shadow-2xl ${
+            className={`w-full h-auto object-contain rounded-2xl ${
               tapToClick ? 'cursor-crosshair active:brightness-95' : 'cursor-default'
             }`}
           />
@@ -313,7 +314,7 @@ function FullScreenModal({
           {/* Onda expansiva de clic táctil */}
           {clickRipple && (
             <div
-              className="absolute pointer-events-none w-8 h-8 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-blue-400 bg-blue-500/30 animate-ping"
+              className="absolute pointer-events-none w-8 h-8 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#aa8bfb] bg-[#aa8bfb]/30 animate-ping"
               style={{ left: clickRipple.x, top: clickRipple.y }}
             />
           )}
@@ -321,8 +322,8 @@ function FullScreenModal({
       </div>
 
       {/* Indicador de ayuda inferior */}
-      <div className="px-4 py-2 bg-neutral-900/90 border-t border-white/5 text-center">
-        <p className="text-xs text-neutral-400">
+      <div className="px-4 py-2 bg-[#0b0c10]/90 border-t border-white/10 text-center">
+        <p className="text-xs font-normal text-neutral-400">
           {tapToClick
             ? 'Toca cualquier parte de la imagen para hacer clic en tu Mac. Se refrescará automáticamente.'
             : 'Modo navegación. Activa "Tap ON" arriba para interactuar.'}
@@ -330,4 +331,8 @@ function FullScreenModal({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined'
+    ? createPortal(modalContent, document.body)
+    : modalContent;
 }

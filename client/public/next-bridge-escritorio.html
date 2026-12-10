@@ -1,0 +1,960 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Next Bridge · Argos · SyborX</title>
+<style>
+:root{--bg:#0b0c10;--glass:rgba(255,255,255,.06);--line:rgba(255,255,255,.10);--line2:rgba(255,255,255,.18);--txt:#e9eaf0;--dim:#9a9fae;--acc:#aa8bfb;--acch:#9b78f8;--gold:#d9b963;--blue:#80b8ff;--ok:#10b981;--bad:#f43f5e;--lime:#c3f400;
+--disp:Montserrat,Inter,system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font:13px/1.4 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
+body{background:radial-gradient(ellipse at 50% 45%,#161a26 0%,#0f111a 40%,#0b0c10 75%);display:grid;grid-template-columns:280px minmax(0,1fr) 340px;grid-template-rows:56px minmax(0,1fr) 150px;gap:12px;padding:0 12px 12px;grid-template-areas:"top top top" "side main right" "pipe pipe pipe"}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+h1,h2,h3{font-family:var(--disp);margin:0;font-weight:600}
+.glass{background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-radius:16px}
+.mono{font-family:var(--mono)}
+.lbl{font:10px var(--mono);color:var(--dim);text-transform:uppercase;letter-spacing:.08em}
+/* barra */
+#top{grid-area:top;display:grid;grid-template-columns:auto minmax(180px,1fr) auto;align-items:center;gap:20px}
+.brand{display:flex;align-items:center;gap:10px}
+.brand svg{width:30px;height:30px;flex:none}
+.brand h1{font-size:15px;letter-spacing:.14em;line-height:1.1}
+.brand small{display:block;font:11px var(--mono);color:var(--dim);letter-spacing:.04em;margin-top:2px}
+#q{justify-self:center;width:100%;max-width:400px;background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:999px;padding:8px 16px}
+#q::placeholder{color:var(--dim)}
+.right{display:flex;align-items:center;gap:8px}
+.pill{display:inline-flex;align-items:center;gap:7px;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font:11.5px var(--mono);white-space:nowrap;backdrop-filter:blur(16px)}
+.pill:hover{background:rgba(255,255,255,.10);border-color:var(--line2)}
+.pill i{width:8px;height:8px;border-radius:50%;background:#6b7080;flex:none}
+.pill.on i{background:var(--ok);box-shadow:0 0 0 3px rgba(16,185,129,.18)}
+.pill.on{color:#d7f8ea}
+.pill.off{color:var(--dim)}
+.pill.bad i{background:var(--bad);box-shadow:0 0 0 3px rgba(244,63,94,.18)}
+.pill.bad{color:#ffd3db}
+#clock{font:13px var(--mono);color:var(--blue);min-width:62px;text-align:right}
+.tag{font:10px var(--mono);letter-spacing:.12em;color:var(--gold);border:1px solid rgba(217,185,99,.5);border-radius:6px;padding:2px 7px}
+/* sidebar */
+#side{grid-area:side;display:flex;flex-direction:column;min-height:0;padding:14px 12px 10px}
+.sec{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px}
+.chip{background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:12px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.chip:hover{background:rgba(255,255,255,.10)}
+.chip[aria-pressed=false]{opacity:.4}
+.chip[aria-pressed=true]{background:rgba(255,255,255,.12);border-color:var(--line2)}
+.chip i{width:9px;height:9px;border-radius:50%;display:inline-block}
+#list{flex:1;min-height:0;overflow:auto;margin:0 -6px;padding:0 6px}
+#list h3{font:10px var(--mono);color:var(--dim);text-transform:uppercase;letter-spacing:.1em;margin:12px 0 6px;display:flex;align-items:center;gap:6px;font-weight:400}
+#list h3 i{width:8px;height:8px;border-radius:2px;display:inline-block}
+.pj{display:block;width:100%;text-align:left;background:rgba(255,255,255,.03);border:1px solid transparent;border-radius:10px;padding:6px 8px;margin-bottom:3px}
+.pj:hover{background:rgba(255,255,255,.09);border-color:var(--line)}
+.pj[aria-current=true]{background:rgba(170,139,251,.14);border-color:rgba(170,139,251,.5)}
+.pj .r1{display:flex;align-items:center;gap:7px}
+.pj .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12.5px}
+.pj .pc{font:10.5px var(--mono);color:var(--blue)}
+.dot{width:8px;height:8px;border-radius:50%;flex:none;background:#6b7080}
+.dot.activo{background:var(--ok)}.dot.dev{background:var(--blue)}.dot.piloto{background:var(--gold)}.dot.pros{background:#6b7080}
+.bar{height:4px;border-radius:3px;background:rgba(255,255,255,.08);margin-top:5px;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:3px;background:var(--acc)}
+.pj small{display:block;font:9.5px var(--mono);color:var(--gold);margin-top:3px}
+/* centro */
+#main{grid-area:main;position:relative;min-height:0;min-width:0;overflow:hidden;border-radius:16px;border:1px solid var(--line)}
+#cv{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#cv.hov{cursor:pointer}#cv.drag{cursor:grabbing}
+#hud{position:absolute;left:12px;bottom:8px;font:10.5px var(--mono);color:var(--dim);pointer-events:none}
+#bReset{position:absolute;right:10px;top:10px}
+.btn{background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:12px;display:inline-flex;align-items:center;gap:7px}
+.btn:hover{background:rgba(255,255,255,.12);border-color:var(--line2)}
+.btn.primary{background:var(--acc);border-color:var(--acc);color:#14101f;font-weight:600}
+.btn.primary:hover{background:var(--acch);border-color:var(--acch)}
+.btn.danger{border-color:rgba(244,63,94,.6);color:#ffb3c0}
+.btn.danger:hover{background:rgba(244,63,94,.16)}
+.btn svg{width:12px;height:12px}
+/* panel derecho */
+#right{grid-area:right;display:flex;flex-direction:column;min-height:0;padding:14px;gap:10px}
+#prop{display:none;border:1px solid rgba(170,139,251,.55);background:rgba(170,139,251,.10);border-radius:12px;padding:10px 12px}
+#prop.show{display:block;animation:up .3s cubic-bezier(.16,1,.3,1)}
+@keyframes up{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+#prop .lbl{color:var(--acc)}
+#prop p{margin:4px 0 6px;font-size:12.5px}
+#prop .ej{font:11px var(--mono);color:var(--blue)}
+#prop .acts{display:flex;gap:8px;margin-top:8px}
+#prop .cd{height:3px;background:rgba(255,255,255,.1);border-radius:2px;margin-top:8px;overflow:hidden}
+#prop .cd i{display:block;height:100%;width:100%;background:var(--gold)}
+#prop .st{font:11px var(--mono);margin-top:6px}
+#detail{flex:1;min-height:0;overflow:auto;margin:0 -6px;padding:0 6px}
+#detail h2{font-size:17px;margin:0 0 3px}
+.meta{font:11px var(--mono);color:var(--dim);margin-bottom:8px}
+.badges{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.bd{font:10.5px var(--mono);border:1px solid var(--line2);border-radius:999px;padding:2px 9px;display:inline-flex;align-items:center;gap:6px}
+.bd.warn{color:var(--gold);border-color:rgba(217,185,99,.5)}
+.av{margin:0 0 10px}.av .row{display:flex;justify-content:space-between;font:11px var(--mono);color:var(--dim)}
+.av .bar{height:6px;margin-top:4px}
+dl{margin:0 0 8px}dt{font:10px var(--mono);color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-top:8px}dd{margin:2px 0 0;word-break:break-word;font-size:12.5px}
+dd.mono{color:var(--blue)}
+#detail h3{font:10px var(--mono);text-transform:uppercase;letter-spacing:.08em;margin:12px 0 6px;display:flex;align-items:center;gap:6px;font-weight:400;color:var(--dim)}
+#detail h3 i{display:inline-block;width:14px;border-top:2px solid}
+.ags{display:flex;flex-wrap:wrap;gap:5px}
+.cn{display:block;width:100%;text-align:left;background:rgba(255,255,255,.04);border:1px solid transparent;border-radius:8px;padding:5px 8px;margin-bottom:3px}
+.cn:hover{background:rgba(255,255,255,.10);border-color:var(--line)}
+.cn small{display:block;color:var(--dim);font-size:11px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0 12px}
+.stat{background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+.stat b{display:block;font:600 22px var(--disp)}
+.stat span{font:10px var(--mono);color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+.al{display:flex;gap:8px;align-items:flex-start;width:100%;text-align:left;background:rgba(217,185,99,.07);border:1px solid rgba(217,185,99,.3);border-radius:10px;padding:7px 9px;margin-bottom:5px}
+.al:hover{background:rgba(217,185,99,.14)}
+.al svg{width:14px;height:14px;flex:none;margin-top:2px;color:var(--gold)}
+.al b{display:block;font-size:12.5px;font-weight:600}.al span{font-size:11.5px;color:var(--dim)}
+#feedw{flex:none;border-top:1px solid var(--line);padding-top:8px}
+#feed{list-style:none;margin:6px 0 0;padding:0;max-height:176px;overflow:auto}
+#feed li{font-size:11.5px;padding:3px 0;display:flex;gap:8px;border-bottom:1px solid rgba(255,255,255,.04)}
+#feed time{font:10.5px var(--mono);color:var(--blue);flex:none;padding-top:1px}
+#feed .rt{font:10px var(--mono);color:var(--acc)}
+#feed .no{color:var(--bad)}
+#feed li.empty{color:var(--dim)}
+.chbtn{position:absolute;right:14px;bottom:14px;z-index:6;background:rgba(20,16,31,.82);border-color:var(--acc);padding:8px 14px;font-weight:600;backdrop-filter:blur(14px)}
+.chbtn svg{width:18px;height:18px}
+.chbtn[hidden]{display:none}
+#chat{position:absolute;right:14px;bottom:14px;width:420px;height:560px;max-width:calc(100% - 28px);max-height:calc(100% - 28px);z-index:7;display:flex;flex-direction:column;background:rgba(18,16,28,.86);overflow:hidden}
+#chat[hidden]{display:none}
+.ch-h{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px 8px}
+.ch-h b{font:600 14px var(--disp);margin-right:10px}
+.mode{font:11px var(--mono);display:inline-flex;align-items:center;gap:6px}
+.mode i{width:8px;height:8px;border-radius:50%;display:inline-block}
+.mode.ok{color:var(--ok)}.mode.ok i{background:var(--ok)}
+.mode.loc{color:var(--gold)}.mode.loc i{background:var(--gold)}
+.ch-h .acts{display:flex;gap:6px;align-items:center}
+.xb{width:28px;height:28px;border-radius:50%;border:1px solid var(--line);background:rgba(255,255,255,.06);font-size:16px;line-height:1}
+.xb:hover{background:rgba(255,255,255,.14)}
+.ch-f{padding:0 14px 8px}
+.fchip{display:inline-flex;align-items:center;gap:4px;font:11px var(--mono);color:var(--blue);border:1px solid var(--line2);border-radius:999px;padding:2px 10px}
+.fchip button{border:0;background:none;width:20px;height:20px;border-radius:50%;font-size:14px;line-height:1;color:var(--dim);margin-right:-6px}
+.fchip button[hidden]{display:none}
+.fchip button:hover{background:rgba(255,255,255,.14);color:var(--txt)}
+#chPin{margin:0 14px 8px;padding:10px;border:1px solid rgba(217,185,99,.4);border-radius:12px;background:rgba(217,185,99,.06)}
+#chPin[hidden]{display:none}
+#chPin p{margin:0 0 6px;font-size:12px}
+#chPin form{display:flex;gap:6px}
+#chPin input{flex:1;min-width:0;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:8px;padding:5px 9px}
+#chPin .lk{background:none;border:0;color:var(--blue);text-decoration:underline;font-size:11.5px;padding:6px 0 0}
+#chPin .er{color:var(--bad);font:11px var(--mono);margin-top:4px}
+#chLog{flex:1;min-height:0;overflow:auto;padding:4px 14px;display:flex;flex-direction:column;gap:8px}
+.sg{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+.sg button{text-align:left;background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:12px;padding:7px 11px;font-size:12.5px}
+.sg button:hover{background:rgba(170,139,251,.16);border-color:rgba(170,139,251,.5)}
+.m{max-width:92%;padding:8px 11px;border-radius:14px;font-size:12.5px;line-height:1.45;word-break:break-word}
+.m p{margin:0 0 4px}.m p:last-child{margin:0}
+.m ul{margin:2px 0 4px;padding-left:16px}.m li{margin:1px 0}
+.m.u{align-self:flex-end;background:rgba(170,139,251,.22);border:1px solid rgba(170,139,251,.45)}
+.m.a{align-self:flex-start;background:var(--glass);border:1px solid var(--line)}
+.m .src{font:9.5px var(--mono);color:var(--acc);margin-top:5px;letter-spacing:.04em}
+.m .nt{font:10.5px var(--mono);color:var(--gold);margin-top:3px}
+.plink{background:none;border:0;padding:0;color:var(--blue);font:inherit;text-decoration:underline;text-underline-offset:2px}
+.plink:hover{color:#b6d6ff}
+#chThink{padding:2px 14px 6px;font:11.5px var(--mono);color:var(--acc)}
+#chThink[hidden]{display:none}
+#chForm{display:flex;gap:8px;padding:8px 14px 12px;border-top:1px solid var(--line)}
+#chIn{flex:1;min-width:0;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:999px;padding:7px 14px}
+#chIn::placeholder{color:var(--dim)}
+/* pipeline */
+#pipe{grid-area:pipe;padding:10px 14px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.ph{display:flex;align-items:center;gap:16px;min-height:30px}
+.ph h2{font-size:13px;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+#evt{flex:1;min-width:0;font:11.5px var(--mono);color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#evt b{color:var(--blue);font-weight:400}
+.steps{list-style:none;margin:0;padding:0;display:flex;align-items:stretch;gap:0;flex:1;min-height:0}
+.step{flex:1;min-width:0;border:1px solid var(--line);background:rgba(255,255,255,.03);border-radius:12px;padding:8px 10px;transition:background .25s,border-color .25s}
+.step .t{display:flex;align-items:center;gap:8px;font:600 12.5px var(--disp)}
+.step .t svg{width:26px;height:26px;flex:none;color:var(--dim);transition:color .25s}
+.step .t em{font:10px var(--mono);color:var(--dim);font-style:normal;display:block;font-weight:400;letter-spacing:.06em}
+.step p{margin:5px 0 0;font-size:11.5px;color:var(--dim);line-height:1.35}
+.step.done{border-color:rgba(170,139,251,.32)}
+.step.done .t svg{color:rgba(170,139,251,.7)}
+.step.act{background:rgba(170,139,251,.16);border-color:var(--acc)}
+.step.act .t svg{color:var(--acc)}
+.step.act p{color:var(--txt)}
+.arr{flex:none;width:22px;display:flex;align-items:center;justify-content:center;color:var(--dim)}
+.arr svg{width:14px;height:14px}
+#warn{display:none;position:fixed;inset:0;z-index:99;background:var(--bg);align-items:center;justify-content:center;text-align:center;padding:24px;flex-direction:column;gap:8px}
+#warn h2{font-size:20px}
+#warn p{color:var(--dim);margin:0}
+@media(max-width:1099px){#warn{display:flex}}
+@media(prefers-reduced-motion:reduce){.step,.step .t svg{transition:none}#prop.show{animation:none}}
+</style>
+</head>
+<body>
+<header id="top">
+ <div class="brand">
+  <svg viewBox="0 0 28 28" aria-hidden="true"><g stroke="rgba(255,255,255,.35)" stroke-width="1.2"><path d="M14 5.5L6 20.5M14 5.5L22 20.5M6 20.5L22 20.5"/></g><circle cx="14" cy="5.5" r="3" fill="#aa8bfb"/><circle cx="6" cy="20.5" r="2.7" fill="#80b8ff"/><circle cx="22" cy="20.5" r="2.7" fill="#d9b963"/></svg>
+  <div><h1>NEXT BRIDGE</h1><small>Argos · SyborX</small></div>
+ </div>
+ <input id="q" type="search" list="nombres" placeholder="Buscar proyecto o nodo…" aria-label="Buscar nodo por nombre" autocomplete="off">
+ <datalist id="nombres"></datalist>
+ <div class="right">
+  <button class="pill on" id="pBT" type="button" aria-pressed="true"><i></i><span>Bluetooth · cercano</span></button>
+  <button class="pill off" id="pTS" type="button" aria-pressed="false"><i></i><span>Tailscale · remoto</span></button>
+  <button class="pill on" id="pAL" type="button" aria-pressed="true"><i></i><span>Argos local</span></button>
+  <span id="clock" aria-label="Hora actual">00:00:00</span>
+  <span class="tag">DEMO</span>
+ </div>
+</header>
+<aside id="side" class="glass" aria-label="Filtros y proyectos">
+ <span class="lbl">Empresa</span>
+ <div class="sec" id="chEmp" role="group" aria-label="Filtrar por empresa"></div>
+ <span class="lbl">Capas</span>
+ <div class="sec" id="chCapas" role="group" aria-label="Mostrar u ocultar capas"></div>
+ <div id="list"></div>
+</aside>
+<main id="main">
+ <canvas id="cv" role="img" aria-label="Red 3D interactiva de proyectos de SyborX y Vector Inside con Argos al centro"></canvas>
+ <button class="btn" id="bReset" type="button">Reiniciar vista</button>
+ <button class="btn chbtn" id="chBtn" type="button" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 28 28" aria-hidden="true"><g stroke="rgba(255,255,255,.35)" stroke-width="1.2"><path d="M14 5.5L6 20.5M14 5.5L22 20.5M6 20.5L22 20.5"/></g><circle cx="14" cy="5.5" r="3" fill="#aa8bfb"/><circle cx="6" cy="20.5" r="2.7" fill="#80b8ff"/><circle cx="22" cy="20.5" r="2.7" fill="#d9b963"/></svg>Preguntar a Argos</button>
+ <section id="chat" class="glass" role="dialog" aria-label="Chat con Argos" hidden>
+  <div class="ch-h"><div><b>Argos · núcleo</b><span id="chMode" class="mode loc"><i></i><span>Local</span></span></div><div class="acts"><button class="btn" id="chClear" type="button">Limpiar</button><button class="xb" id="chClose" type="button" aria-label="Cerrar chat">×</button></div></div>
+  <div class="ch-f"><span class="fchip"><span id="chFocusTxt">Foco: todos</span><button id="chFocusX" type="button" aria-label="Quitar foco" hidden>×</button></span></div>
+  <div id="chPin" hidden><p>El servidor de Bridge pide el PIN.</p><form id="chPinF"><input id="chPinIn" type="password" inputmode="numeric" autocomplete="off" aria-label="PIN" placeholder="PIN"><button class="btn primary" type="submit">Entrar</button></form><div class="er" id="chPinEr"></div><button class="lk" id="chPinLocal" type="button">Usar base local</button></div>
+  <div id="chLog" aria-live="polite"></div>
+  <div id="chThink" hidden>Argos analizando…</div>
+  <form id="chForm"><input id="chIn" type="text" autocomplete="off" placeholder="Pregunta sobre cualquier proyecto o fase" aria-label="Mensaje para Argos"><button class="btn primary" type="submit" id="chSend">Enviar</button></form>
+ </section>
+ <div id="hud"></div>
+
+</main>
+<aside id="right" class="glass" aria-label="Detalle y actividad">
+ <section id="prop" aria-live="polite"></section>
+ <div id="detail"></div>
+ <div id="feedw"><span class="lbl">Actividad</span><ul id="feed" aria-live="polite"></ul></div>
+</aside>
+<section id="pipe" class="glass" aria-label="Cómo opera Argos">
+ <div class="ph">
+  <h2>Cómo opera Argos</h2>
+  <div id="evt"></div>
+  <button class="btn primary" id="bSim" type="button"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 1l9 5-9 5z" fill="currentColor"/></svg>Simular operación</button>
+ </div>
+ <ol class="steps" id="steps">
+  <li class="step"><div class="t"><svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="6" r="2.2"/><circle cx="5" cy="22" r="2.2"/><circle cx="3.5" cy="14" r="2.2"/><circle cx="22" cy="14" r="3"/><path d="M7 6.8L19.3 13M7 21.2L19.3 15M5.7 14H19"/></svg><span><em>PASO 1</em>Agentes alimentan</span></div><p>Los expertos y los repos envían contexto.</p></li>
+  <li class="arr" aria-hidden="true"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h8M7.5 3.5L11 7l-3.5 3.5"/></svg></li>
+  <li class="step"><div class="t"><svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M17.5 17.5L24 24M8.5 13l2.5 2.5 5-5.5"/></svg><span><em>PASO 2</em>Argos analiza</span></div><p>Detecta avances, alertas y faltantes.</p></li>
+  <li class="arr" aria-hidden="true"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h8M7.5 3.5L11 7l-3.5 3.5"/></svg></li>
+  <li class="step"><div class="t"><svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="20" height="6" rx="2"/><rect x="4" y="12" width="20" height="6" rx="2"/><path d="M4 22h12M20 22l2 2 3-4"/></svg><span><em>PASO 3</em>Propone</span></div><p>Presenta opciones a Dirección.</p></li>
+  <li class="arr" aria-hidden="true"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h8M7.5 3.5L11 7l-3.5 3.5"/></svg></li>
+  <li class="step"><div class="t"><svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3l9 3.5v7c0 5.5-3.8 9.5-9 11.5-5.2-2-9-6-9-11.5v-7z"/><path d="M9.5 13.5l3.2 3.2 5.8-6.2"/></svg><span><em>PASO 4</em>Dirección autoriza</span></div><p>Nada se ejecuta sin aprobación.</p></li>
+  <li class="arr" aria-hidden="true"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h8M7.5 3.5L11 7l-3.5 3.5"/></svg></li>
+  <li class="step"><div class="t"><svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 8l-6 6 6 6M19 8l6 6-6 6M16 5l-4 18"/></svg><span><em>PASO 5</em>Ejecutor asignado</span></div><p>Claude, Gemini/Antigravity u Opus con trimodelo.</p></li>
+  <li class="arr" aria-hidden="true"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h8M7.5 3.5L11 7l-3.5 3.5"/></svg></li>
+  <li class="step"><div class="t"><svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="6" width="18" height="12" rx="2"/><path d="M2.5 22h23"/><path d="M9 11.5a7 7 0 0 1 10 0M11.5 14a3.5 3.5 0 0 1 5 0"/></svg><span><em>PASO 6</em>Next Bridge ejecuta</span></div><p>Opera la Mac por Bluetooth o Tailscale y devuelve el resultado a Argos.</p></li>
+ </ol>
+</section>
+<div id="warn" role="alert"><h2>Versión de escritorio</h2><p>Abre Next Bridge en una pantalla de al menos 1100 px de ancho.</p></div>
+<script type="application/json" id="grafo">{"meta":{"nombre":"Red de proyectos SyborX y Vector Inside","version":"demo-1.0","fecha":"2026-12-01","uso":"Demo de operación de Argos para presentación interna. Los datos de estado son ilustrativos."},"capas":[{"id":0,"nombre":"Núcleo","radio":0},{"id":1,"nombre":"Empresas","radio":1},{"id":2,"nombre":"Productos comerciales (prioridad)","radio":2},{"id":3,"nombre":"Infraestructura de IA y control","radio":3},{"id":4,"nombre":"Clientes y entregas","radio":4},{"id":6,"nombre":"Agentes expertos (electrones)","radio":6}],"nodos":[{"id":"argos","capa":0,"nombre":"ARGOS","tipo":"IA","rol":"IA de SyborX. Recibe contexto de agentes y repos, detecta avances, alertas y faltantes, propone opciones a Dirección y recibe el resultado. No ejecuta nada sin autorización."},{"id":"direccion","capa":0,"nombre":"Dirección · autoriza","tipo":"persona","rol":"Autoriza toda tarea antes de ejecutarse."},{"id":"vector-inside","capa":1,"nombre":"Vector Inside","tipo":"empresa","dominio":"vectorinside.com","rol":"Nodo de conexión: marketing, identidad, narrativa, audiovisual","meta":"Concepto artístico a nivel Awwwards","empresa":"Vector Inside"},{"id":"syborx","capa":1,"nombre":"SyborX","tipo":"empresa","dominio":"syborx.com","rol":"Nodo de ejecución: sistemas a la medida","meta":"Sistema comercial altamente rentable","empresa":"SyborX"},{"id":"integritus","capa":2,"nombre":"IntegritUS","tipo":"producto","dominio":"integritus.mx","rubro":"fiscal / compliance para despachos contables","prioridad":1,"empresa":"SyborX","estado":"activo","avance":80,"alerta":"Falta el manual del rol Contador."},{"id":"lealtix","capa":2,"nombre":"Lealtix","tipo":"producto","dominio":"lealtix.com","rubro":"punto de venta y lealtad para restaurantes y pequeños negocios","prioridad":1,"empresa":"SyborX","estado":"piloto","avance":60,"alerta":"La demo para el restaurante piloto vence el viernes."},{"id":"vector-community","capa":2,"nombre":"Vector Community","tipo":"producto","rubro":"ARM-CRM (Agentic Relationship Management)","prioridad":1,"rol":"Herramienta comercial de todo el sistema: leads, pautas, publicaciones, cronogramas","empresa":"Ambas","estado":"piloto","avance":75},{"id":"next-bridge","capa":3,"nombre":"Next Bridge","tipo":"producto","rol":"Puente escritorio/móvil ↔ Mac. Modo cercano por Bluetooth y modo remoto por Tailscale.","empresa":"SyborX","estado":"en desarrollo","avance":70},{"id":"master-vector","capa":3,"nombre":"Master Vector","tipo":"IA","rol":"Agente administrador del conjunto CRM-ARM en clientes","empresa":"Vector Inside","estado":"en desarrollo","avance":35},{"id":"syborx-admin","capa":3,"nombre":"syborx.com/admin","tipo":"sistema","rol":"Panel administrativo; destino natural del sistema administrativo de Argos","empresa":"SyborX","estado":"activo","avance":60},{"id":"ejecutores","capa":3,"nombre":"Ejecutores","tipo":"IA","rol":"Claude, Gemini/Antigravity u Opus con trimodelo. Reciben la instrucción ya autorizada y la ejecutan."},{"id":"aida","capa":4,"nombre":"Aida Vásquez Yarull","tipo":"cliente","empresa":"Vector Inside","estado":"activo","avance":85},{"id":"karloz","capa":4,"nombre":"Karloz Vázquez","tipo":"cliente / filosofía de marca","empresa":"Vector Inside","estado":"activo","avance":70},{"id":"bjg-mx","capa":4,"nombre":"BJG México","tipo":"cliente","empresa":"Vector Inside","estado":"activo","avance":80},{"id":"bjg-usa","capa":4,"nombre":"BJG USA","tipo":"cliente","empresa":"Vector Inside","estado":"en desarrollo","avance":55},{"id":"synergea","capa":4,"nombre":"SynerGEA","tipo":"cliente","empresa":"Vector Inside","estado":"en desarrollo","avance":60},{"id":"eccelenza","capa":4,"nombre":"Eccelenza QS","tipo":"cliente","empresa":"Ambas","estado":"piloto","avance":40},{"id":"laboratorios","capa":4,"nombre":"Laboratorios (CRM-ARM)","tipo":"prospecto","empresa":"Vector Inside","estado":"prospecto","avance":15,"alerta":"Falta la cotización final."},{"id":"brevemente","capa":4,"nombre":"Brevemente","tipo":"sistema SyborX","fuera":true,"empresa":"SyborX","estado":"en desarrollo","avance":50},{"id":"4guard","capa":4,"nombre":"4GUARD WMS","tipo":"sistema SyborX","fuera":true,"empresa":"SyborX","estado":"en desarrollo","avance":45},{"id":"studios","capa":4,"nombre":"Vector Inside Studios","tipo":"línea de servicio","dominio":"vectorinside.com/studios","empresa":"Vector Inside","estado":"activo","avance":70},{"id":"canal-agencia","capa":4,"nombre":"Canal y redes de Vector Inside","tipo":"contenido","empresa":"Vector Inside","estado":"activo","avance":40},{"id":"ag-finanzas","capa":6,"nombre":"Experto en Finanzas","tipo":"agente"},{"id":"ag-mercadotecnia","capa":6,"nombre":"Experto en Mercadotecnia","tipo":"agente"},{"id":"ag-neuro","capa":6,"nombre":"Experto en Neuromarketing y Psicología","tipo":"agente"},{"id":"ag-sistemas","capa":6,"nombre":"Ingeniero en Sistemas","tipo":"agente"},{"id":"ag-ia","capa":6,"nombre":"Ingeniero en IA","tipo":"agente"},{"id":"ag-ml","capa":6,"nombre":"Experto en Machine Learning","tipo":"agente"},{"id":"ag-cine","capa":6,"nombre":"Experto en Cinematografía","tipo":"agente"},{"id":"ag-grafico","capa":6,"nombre":"Experto en Diseño Gráfico","tipo":"agente"},{"id":"ag-industrial","capa":6,"nombre":"Diseñador Industrial","tipo":"agente"}],"enlaces":[{"de":"argos","a":"vector-inside","tipo":"coordina"},{"de":"argos","a":"syborx","tipo":"coordina"},{"de":"vector-inside","a":"syborx","tipo":"alianza","nota":"conexión ↔ ejecución"},{"de":"integritus","a":"syborx","tipo":"producto_de"},{"de":"lealtix","a":"syborx","tipo":"producto_de"},{"de":"vector-community","a":"vector-inside","tipo":"producto_de"},{"de":"brevemente","a":"syborx","tipo":"producto_de"},{"de":"4guard","a":"syborx","tipo":"producto_de"},{"de":"studios","a":"vector-inside","tipo":"producto_de"},{"de":"master-vector","a":"vector-inside","tipo":"producto_de"},{"de":"syborx-admin","a":"syborx","tipo":"producto_de"},{"de":"vector-community","a":"vector-inside","tipo":"herramienta","nota":"tenant piloto"},{"de":"vector-community","a":"syborx","tipo":"herramienta","nota":"tenant piloto"},{"de":"vector-community","a":"integritus","tipo":"herramienta","nota":"tenant piloto: leads, pautas, publicaciones"},{"de":"vector-community","a":"lealtix","tipo":"herramienta","nota":"tenant piloto"},{"de":"master-vector","a":"vector-community","tipo":"herramienta"},{"de":"master-vector","a":"laboratorios","tipo":"herramienta"},{"de":"aida","a":"vector-inside","tipo":"cliente_de"},{"de":"karloz","a":"vector-inside","tipo":"cliente_de"},{"de":"bjg-mx","a":"vector-inside","tipo":"cliente_de"},{"de":"bjg-usa","a":"vector-inside","tipo":"cliente_de"},{"de":"synergea","a":"vector-inside","tipo":"cliente_de"},{"de":"eccelenza","a":"vector-inside","tipo":"cliente_de"},{"de":"laboratorios","a":"vector-inside","tipo":"cliente_de"},{"de":"ejecutores","a":"argos","tipo":"alimenta","nota":"resultados y bitácoras"},{"de":"argos","a":"syborx-admin","tipo":"alimenta","nota":"el sistema administrativo se monta ahí"},{"de":"karloz","a":"vector-inside","tipo":"puente","nota":"filosofía Volvámonos Infinitos alimenta la narrativa de ambas empresas"},{"de":"eccelenza","a":"integritus","tipo":"puente","nota":"ya es dato real dentro de IntegritUS; caso de éxito"},{"de":"bjg-mx","a":"integritus","tipo":"puente","nota":"despacho jurídico → red de despachos contables y fiscales"},{"de":"bjg-mx","a":"bjg-usa","tipo":"alianza"},{"de":"synergea","a":"integritus","tipo":"puente","nota":"red empresarial → prospectos B2B"},{"de":"synergea","a":"lealtix","tipo":"puente","nota":"red empresarial → negocios locales"},{"de":"canal-agencia","a":"vector-community","tipo":"puente","nota":"contenido → captación"},{"de":"canal-agencia","a":"vector-inside","tipo":"alimenta"},{"de":"next-bridge","a":"syborx","tipo":"puente","nota":"producto de suscripción que demuestra capacidad técnica"},{"de":"lealtix","a":"vector-community","tipo":"puente","nota":"restaurante con lealtad → necesita comunidad y pautas"},{"de":"integritus","a":"syborx","tipo":"puente","nota":"implementación empresarial → contratos a la medida"},{"de":"ag-finanzas","a":"vector-inside","tipo":"experto_en"},{"de":"ag-finanzas","a":"syborx","tipo":"experto_en"},{"de":"ag-finanzas","a":"integritus","tipo":"experto_en"},{"de":"ag-finanzas","a":"lealtix","tipo":"experto_en"},{"de":"ag-finanzas","a":"vector-community","tipo":"experto_en"},{"de":"ag-finanzas","a":"next-bridge","tipo":"experto_en"},{"de":"ag-mercadotecnia","a":"vector-inside","tipo":"experto_en"},{"de":"ag-mercadotecnia","a":"syborx","tipo":"experto_en"},{"de":"ag-mercadotecnia","a":"integritus","tipo":"experto_en"},{"de":"ag-mercadotecnia","a":"lealtix","tipo":"experto_en"},{"de":"ag-mercadotecnia","a":"vector-community","tipo":"experto_en"},{"de":"ag-neuro","a":"ag-mercadotecnia","tipo":"alimenta"},{"de":"ag-neuro","a":"vector-inside","tipo":"experto_en"},{"de":"ag-sistemas","a":"argos","tipo":"experto_en"},{"de":"ag-sistemas","a":"syborx","tipo":"experto_en"},{"de":"ag-sistemas","a":"integritus","tipo":"experto_en"},{"de":"ag-sistemas","a":"lealtix","tipo":"experto_en"},{"de":"ag-sistemas","a":"vector-community","tipo":"experto_en"},{"de":"ag-ia","a":"argos","tipo":"experto_en"},{"de":"ag-ia","a":"next-bridge","tipo":"experto_en"},{"de":"ag-ia","a":"master-vector","tipo":"experto_en"},{"de":"ag-ml","a":"argos","tipo":"experto_en"},{"de":"ag-ml","a":"ag-ia","tipo":"alimenta"},{"de":"ag-cine","a":"canal-agencia","tipo":"experto_en"},{"de":"ag-cine","a":"vector-inside","tipo":"experto_en"},{"de":"ag-grafico","a":"ag-cine","tipo":"alimenta"},{"de":"ag-grafico","a":"vector-inside","tipo":"experto_en"},{"de":"ag-grafico","a":"vector-community","tipo":"experto_en"},{"de":"ag-industrial","a":"ag-cine","tipo":"alimenta","nota":"props y producto en pantalla"},{"de":"direccion","a":"argos","tipo":"autoriza","nota":"nada se ejecuta sin aprobación"},{"de":"argos","a":"ejecutores","tipo":"coordina","nota":"instrucción autorizada"},{"de":"ejecutores","a":"next-bridge","tipo":"alimenta","nota":"el ejecutor opera la Mac a través de Next Bridge"},{"de":"next-bridge","a":"argos","tipo":"alimenta","nota":"devuelve el resultado"},{"de":"ag-industrial","a":"studios","tipo":"experto_en"}],"restricciones":["Brevemente y 4GUARD: visibles en el grafo, fuera de los agentes de desarrollo hasta nuevo aviso.","Toda tarea pasa por Dirección antes de ejecutarse."]}</script>
+<script>
+(function(){
+'use strict';
+var G=JSON.parse(document.getElementById('grafo').textContent);
+var KB={"generado":"2026-12-01","proyectos":{"direccion":{"nombre":"Dirección (autoriza)","empresa":"Vector Inside y SyborX","que_es":"Dirección de ambas empresas. Autoriza cada tarea antes de que se ejecute y tiene la meta de hacerlas rentables.","estado_hoy":["Toda tarea pasa por Dirección antes de ejecutarse (regla del grafo)."],"fases":[{"fase":"Autorización de tareas","estado":"en curso","detalle":"Cada instrucción se aprueba antes de pasar al ejecutor."}],"alertas":["Ninguna ejecución sin autorización de Dirección."],"siguientes_pasos":["Confirmar precios de IntegritUS y definir los de Lealtix.","Decidir el dominio del manual oficial de IntegritUS.","Aprobar el presupuesto mensual de pauta."],"ejecutor_sugerido":"Dirección (autoriza)","stack":[],"dominio_repo":"no aplica"},"vector-inside":{"nombre":"Vector Inside (vectorinside.com)","empresa":"Vector Inside","que_es":"Sitio de la agencia de marketing Vector Inside, con identidad, narrativa y contenido audiovisual. Además aloja presentaciones, cotizaciones, manuales, demos e invitaciones.","estado_hoy":["Repo en main, sin cambios locales.","Últimos 15 commits (25 al 30 de nov) sobre presentaciones y el manual de IntegritUS.","No hay README, BRIEF ni BITACORA en la raíz."],"fases":[{"fase":"Sitio principal con intro, hero 3D y secciones","estado":"hecha","detalle":"Intro con video, cabecera, hero con canvas 3D."},{"fase":"Presentaciones publicadas","estado":"hecha","detalle":"Lealtix, 2027a, Vector Community, 4guard y 10 de noviembre, entre otras."},{"fase":"Documentación del repo (README, BRIEF, BITACORA)","estado":"pendiente","detalle":"No existe en la raíz."},{"fase":"Páginas de aterrizaje de las 4 marcas","estado":"pendiente","detalle":"Fase 1 del plan (8 al 21 dic)."},{"fase":"Página de casos y postulación a Awwwards","estado":"pendiente","detalle":"Siguiente paso previsto en el plan."}],"alertas":["Un push a main despliega por FTP automáticamente a Hostinger.","cotizacion/, cotizacion-aida/ y presentaciones/ quedan públicas en el dominio (protección o noindex por confirmar).","Se acumulan medios pesados (mp4, glb) en la raíz.","Dos repos posiblemente duplicados (VectorInside y 7gutes7/vectorinside-3.0): relación por confirmar."],"siguientes_pasos":["Crear README, BRIEF y BITACORA en la raíz.","Confirmar la relación entre los dos repos.","Escribir la página de casos y la postulación a Awwwards.","Decidir el destino de next-app/."],"ejecutor_sugerido":"Trimodelo: Claude para cambios puntuales; Antigravity para código extenso","stack":["HTML y JS estático","GSAP","three.js","WebGL2 (lobo)","live-server (local)","FTP a Hostinger (deploy)"],"dominio_repo":"vectorinside.com · repo Vector-Inside-Web3.0"},"syborx":{"nombre":"syborx.com (sitio de SyborX)","empresa":"SyborX","que_es":"Sitio de SyborX, empresa de desarrollo de sistemas a la medida. Es una SPA en React de una sola página, con secciones estáticas para presentaciones, manuales, encuestas y panel admin.","estado_hoy":["Rama main en 553d643 (30 nov), con 3 commits sin push a origin/main.","5 cambios sin commit en las presentaciones de clientes de 4GUARD.","El README es una plantilla y no describe el proyecto.","Sin CI ni pruebas; lint solo verifica tipos."],"fases":[{"fase":"SPA principal y secciones","estado":"hecha","detalle":"Header, hero, diagnóstico interactivo y footer."},{"fase":"Presentaciones y documentos públicos","estado":"hecha","detalle":"4GUARD, IntegritUS, octubre 2026, eNPS y reporte ejecutivo."},{"fase":"Manual IntegritUS v2 con acceso","estado":"hecha","detalle":"Publicado el 30 de nov con login por Netlify Edge Function."},{"fase":"Push y commit de cambios pendientes","estado":"en curso","detalle":"3 commits sin push y 5 cambios sin commit."},{"fase":"README real y pruebas","estado":"pendiente","detalle":"Sin documentación del proyecto ni CI."}],"alertas":["Riesgo de perder trabajo: 3 commits sin push y 5 cambios sin commit.","Dos copias viejas del sitio pueden confundir cuál es la vigente.","Variables de entorno de Gemini y Netlify: por confirmar."],"siguientes_pasos":["Hacer push de los 3 commits de main.","Hacer commit de los 5 cambios de las presentaciones de clientes de 4GUARD.","Escribir un README real.","Confirmar variables de entorno."],"ejecutor_sugerido":"Trimodelo; el push lo decide Dirección","stack":["React 19","Vite 6","Tailwind 4","three","motion","Express (server.ts)","Netlify (funciones y edge functions)"],"dominio_repo":"syborx.com · repo web-page-syborx"},"integritus":{"nombre":"IntegritUS (Integrity Nexus 360)","empresa":"SyborX","que_es":"Plataforma fiscal y de compliance para despachos contables en México (SAT, PLD y NOM-151), con alertas proactivas y scoring de riesgo.","estado_hoy":["Las copias locales no tienen historial git: la rama vigente por confirmar.","El documento de producto declara funciones operativas con datos reales (CSF parseadas, dictámenes de actas, 12,419 RFC en lista 69-B).","Manual de usuario v2 publicado en syborx.com y vectorinside.com (30 nov).","main y develop sin cambios desde hace unos 4 meses (por confirmar)."],"fases":[{"fase":"Núcleo fiscal: alertas, scoring e identidad","estado":"hecha","detalle":"Declarado en el documento de producto con datos reales."},{"fase":"Módulo contable (estados financieros, pólizas, nómina, DIOT, conciliación)","estado":"en curso","detalle":"Pila de unos 134 PRs sin mergear (por confirmar)."},{"fase":"Manual de usuario v2","estado":"hecha","detalle":"Publicado en dos sitios."},{"fase":"Despliegue productivo","estado":"pendiente","detalle":"Destino por confirmar: workflow de AWS ECS o docker-compose."},{"fase":"Precios y planes vigentes","estado":"pendiente","detalle":"Tabla anterior por confirmar."}],"alertas":["Sin historial git en la copia local: no se puede verificar la rama ni los cambios.","main sin protección: permite force-push y borrado (por confirmar).","Destino de despliegue en conflicto entre workflow AWS ECS y docker-compose.","Nombre interno del sistema fuera de la narrativa pública (por confirmar)."],"siguientes_pasos":["Obtener un clon con git y confirmar la rama vigente.","Confirmar precios y destino real del despliegue.","Confirmar los 6 roles del sistema."],"ejecutor_sugerido":"Trimodelo (Opus planea y revisa, Haiku lee, Sonnet ejecuta)","stack":["Next.js 15","Node 20","Python 3.12 + FastAPI","Express 5 + Prisma (BFF)","PostgreSQL 17 con pgvector","Redis 7","MinIO","DeepSeek (análisis de actas)","tesseract (OCR)"],"dominio_repo":"integritus.mx · repo IntegritUS"},"lealtix":{"nombre":"Lealtix","empresa":"SyborX","que_es":"Aplicación para restaurantes y pequeños negocios que gestiona clientes, inventarios y ventas, y genera campañas de promociones según el historial de consumo.","estado_hoy":["Frontend Angular 20 con landing, registro, pago, dashboard y widget embebible.","El backend Java (Spring Boot) no está en este repo: el sistema no se levanta completo con lo que hay aquí.","Sin actividad de commits desde septiembre de 2026.","Precio no definido."],"fases":[{"fase":"Web pública, registro y pago","estado":"hecha","detalle":"Landing, registro, pago con Stripe y pantallas de éxito y cancelación."},{"fase":"Dashboard operativo","estado":"en curso","detalle":"Pantallas presentes (clientes, campañas, inventario, cocina, canje); estado funcional por confirmar."},{"fase":"Backend y base de datos","estado":"pendiente","detalle":"Fuera del repo; base de datos pendiente de definir."},{"fase":"Pilotos en Metepec y Toluca (5 negocios)","estado":"pendiente","detalle":"Piloto gratuito corto; Fase 3 del plan (ene 2027)."},{"fase":"Despliegue","estado":"pendiente","detalle":"Hetzner y vercel.json a la vez: destino por confirmar."}],"alertas":["Backend fuera del repo.","Dos remotos y una referencia a un tercero: repo vigente por confirmar.","Sin actividad desde septiembre de 2026."],"siguientes_pasos":["Ubicar el backend Java.","Definir el repo vigente.","Definir precio y confirmar el destino de despliegue."],"ejecutor_sugerido":"Trimodelo (Sonnet ejecuta)","stack":["Angular 20","PrimeNG","Stripe","Tailwind CSS","Chart.js (dashboard)","Docker + nginx","Java Spring Boot (fuera del repo)"],"dominio_repo":"lealtix.com · repo Lealtix-Web-SystemBeta"},"vector-community":{"nombre":"Vector Community (ARM-CRM)","empresa":"Vector Inside","que_es":"ARM-CRM de Vector Inside y tablero comercial del sistema: leads, pautas, publicaciones y cronogramas, con tenants piloto para varios proyectos.","estado_hoy":["Front y back en main, sincronizados con origin.","Rama continuacion-2026-12 subida en ambos repos, con las tareas T1 a T5 cerradas.","Front nuevo (Fase 2): diagnóstico cerrado; el entregable 2 sigue pendiente.","Los cronogramas aún no caben en el producto: falta el módulo de proyectos."],"fases":[{"fase":"Fundación hexagonal, multi-tenant y esquema V1 a V15","estado":"hecha","detalle":"Aislamiento por tenant_id verificado; RLS en BD por confirmar."},{"fase":"Motor cognitivo, BYOK y RAG (wizard de 6 pasos)","estado":"en curso","detalle":"Front hecho; back parcial, con DeepSeek como proveedor."},{"fase":"IAM, RBAC y auditoría","estado":"hecha","detalle":"Login, usuarios, invitaciones y auditoría."},{"fase":"CRM kanban, 4-Guard y re-contacto","estado":"en curso","detalle":"Front hecho; back parcial."},{"fase":"Mensajería WhatsApp y moderación Meta","estado":"hecha","detalle":"Inbox y webhooks de WhatsApp y comentarios de Meta."},{"fase":"Agenda maestra y .ics","estado":"en curso","detalle":"Front hecho; back parcial, sin sync bidireccional con Google Calendar."},{"fase":"Estudio de contenido y perfil de marca","estado":"hecha","detalle":"Planner y perfil de marca."},{"fase":"Campañas publicitarias","estado":"en curso","detalle":"Front hecho; back parcial, sin sync real con Meta Ads."},{"fase":"Micro-landing, telemetría, contactabilidad y resultados","estado":"hecha","detalle":"Ruta /m/[slug] y métricas."},{"fase":"Laboratorio de agentes (/lab, /agents)","estado":"en curso","detalle":"Consola técnica en front; sin endpoints de lab en el back."},{"fase":"Despliegue productivo y CI/CD","estado":"en curso","detalle":"Rama de trabajo con CI, Dockerfile y docs de despliegue; CI en verde, Vercel y URL del back por confirmar."},{"fase":"Rediseño del front y módulo de proyectos y tareas","estado":"pendiente","detalle":"Fase 2 del plan (8 al 28 dic), en rama aparte."},{"fase":"Piloto interno con los 4 tenants","estado":"pendiente","detalle":"Smoke test T6, alta de tenants T7 y operación del mes 1 T8."}],"alertas":["CI verde, alta en Vercel y URL productiva del back: por confirmar.","En main, NEXT_PUBLIC_ENV está fijado en development; la rama de trabajo lo parametriza.","Revisar RLS en BD y el endurecimiento de seguridad (JWT) antes de abrir a clientes externos.","README del back con 7 módulos cuando el árbol tiene 10 (corregido en la rama de trabajo)."],"siguientes_pasos":["Confirmar CI verde en continuacion-2026-12, conectar el preview de Vercel y verificar /api/v1/health del back.","Ejecutar el smoke test E2E (T6), el alta de los 4 tenants (T7) y la operación del mes 1 (T8).","Retomar el entregable 2 del rediseño en rama aparte."],"ejecutor_sugerido":"Gemini (Antigravity) según TAREA-GEMINI; Claude revisa (trimodelo)","stack":["Next.js 14.2","React 18","Tailwind","Zustand","Recharts","Spring Boot 3.4 (Java 17)","PostgreSQL 17","Flyway","Docker"],"dominio_repo":"Vector-Community (front) · v-community-backend (back)"},"master-vector":{"nombre":"Master Vector","empresa":"Vector Inside","que_es":"Agente administrador del conjunto CRM-ARM en clientes, producto de Vector Inside y herramienta para el prospecto de laboratorios.","estado_hoy":["Sin documento maestro ni repo identificados en el grafo: por confirmar."],"fases":[{"fase":"Definición del agente","estado":"pendiente","detalle":"Alcance y repo por confirmar."}],"alertas":["Sin maestro ni repo identificados."],"siguientes_pasos":["Crear el documento maestro.","Confirmar repo y estado actual."],"ejecutor_sugerido":"por confirmar","stack":[],"dominio_repo":"por confirmar"},"syborx-admin":{"nombre":"syborx.com/admin","empresa":"SyborX","que_es":"Panel administrativo del sitio de SyborX, con acceso por usuario y encuestas eNPS que guardan sus respuestas en Google Sheets.","estado_hoy":["Ruta /admin/ publicada en el sitio de SyborX.","Encuestas eNPS publicadas en /documentos/enps (internas y externas)."],"fases":[{"fase":"Panel /admin con acceso por usuario","estado":"hecha","detalle":"Respuestas de formularios en Google Sheets."},{"fase":"Módulo administrativo nuevo del plan","estado":"pendiente","detalle":"Destino por confirmar: este panel o Vector Community."}],"alertas":["Destino del módulo administrativo nuevo por confirmar."],"siguientes_pasos":["Decidir si el módulo nuevo vive en este panel o en Vector Community."],"ejecutor_sugerido":"Trimodelo","stack":["React (sitio SyborX)","Google Sheets (respuestas)","Netlify"],"dominio_repo":"syborx.com · repo web-page-syborx"},"aida":{"nombre":"Aida Vásquez Yarull","empresa":"Vector Inside (cliente)","que_es":"Cliente de Vector Inside con sitio web y panel de administración.","estado_hoy":["Sitio en mantenimiento.","Panel de administración activo (1 de dic), en Vite + React 18 y Drizzle."],"fases":[{"fase":"Sitio web","estado":"en curso","detalle":"Mantenimiento."},{"fase":"Panel de administración","estado":"en curso","detalle":"Activo; detalle por confirmar."}],"alertas":["Sin documento maestro: datos por confirmar."],"siguientes_pasos":["Crear el documento maestro.","Confirmar pendientes de mantenimiento."],"ejecutor_sugerido":"por confirmar","stack":["HTML estático (sitio)","Vite + React 18 + Drizzle (panel)"],"dominio_repo":"aidavasquezyarull.com · repos Aida-web-page y VectorInside-Aida-admin"},"karloz":{"nombre":"Karloz Vázquez","empresa":"Vector Inside (cliente)","que_es":"Sitio de Karloz Vázquez, cliente de Vector Inside. Su filosofía de marca alimenta la narrativa de Vector Inside.","estado_hoy":["MVP aceptado.","Repo Karloz-Vazquez-Web en main."],"fases":[{"fase":"MVP del sitio","estado":"hecha","detalle":"Aceptado."},{"fase":"Siguiente entrega","estado":"pendiente","detalle":"Por confirmar."}],"alertas":["Sin documento maestro: datos por confirmar."],"siguientes_pasos":["Crear el documento maestro.","Definir la siguiente entrega."],"ejecutor_sugerido":"por confirmar","stack":["PHP / HTML (sin npm)"],"dominio_repo":"Karloz-Vazquez-Web"},"bjg-mx":{"nombre":"BJG México (Jurídico Guadarrama)","empresa":"Vector Inside (cliente)","que_es":"Despacho jurídico cliente de Vector Inside. Su rediseño de sitio va alineado con BJG USA, y es puerta hacia la red de despachos de IntegritUS.","estado_hoy":["Activo (19 nov).","Stack Vite 7 + React 19 + TypeScript."],"fases":[{"fase":"Rediseño del sitio","estado":"en curso","detalle":"Versión vigente activa desde el 19 de nov."},{"fase":"Puente hacia IntegritUS","estado":"pendiente","detalle":"Red de despachos contables y fiscales (grafo)."}],"alertas":["Versión anterior en carpeta aparte: cuál queda vigente por confirmar."],"siguientes_pasos":["Confirmar el alcance del rediseño.","Evaluar el puente hacia IntegritUS."],"ejecutor_sugerido":"Trimodelo","stack":["Vite 7","React 19","TypeScript"],"dominio_repo":"BJG-M-xico"},"bjg-usa":{"nombre":"BJG USA","empresa":"Vector Inside (cliente)","que_es":"Versión en Estados Unidos del despacho BJG, en alianza con BJG México.","estado_hoy":["Carpeta con actividad en noviembre."],"fases":[{"fase":"Sitio web","estado":"en curso","detalle":"Estado detallado por confirmar."}],"alertas":["Sin documento maestro: datos por confirmar."],"siguientes_pasos":["Crear el documento maestro.","Confirmar alcance y stack."],"ejecutor_sugerido":"por confirmar","stack":["por confirmar"],"dominio_repo":"BJG-website-USA"},"synergea":{"nombre":"SynerGEA","empresa":"Vector Inside (cliente)","que_es":"Cliente de Vector Inside con sitio web, panel, landing y propuesta de logo. Su red empresarial abre prospectos para IntegritUS y Lealtix.","estado_hoy":["Actividad en noviembre.","Web y panel en repos separados."],"fases":[{"fase":"Web SynerGEA","estado":"en curso","detalle":"Estado detallado por confirmar."},{"fase":"Panel SynerGEA","estado":"en curso","detalle":"Estado detallado por confirmar."}],"alertas":["Sin documento maestro: datos por confirmar."],"siguientes_pasos":["Crear el documento maestro.","Confirmar los entregables abiertos."],"ejecutor_sugerido":"por confirmar","stack":["Web","Panel (por confirmar)"],"dominio_repo":"SynerGEA-web · SynergeaSystem"},"eccelenza":{"nombre":"Eccelenza QS","empresa":"Vector Inside (cliente)","que_es":"Cliente de Vector Inside con prototipo de sitio en HTML y 3D. Es dato real dentro de IntegritUS y primer caso de éxito documentable.","estado_hoy":["Prototipo de octubre, sin git.","Dato real dentro de IntegritUS (grafo)."],"fases":[{"fase":"Prototipo del sitio","estado":"en curso","detalle":"Sin git; versión vigente por confirmar."},{"fase":"Sitio definitivo","estado":"pendiente","detalle":"Por confirmar."}],"alertas":["Sin repo git: versión vigente por confirmar."],"siguientes_pasos":["Confirmar si el prototipo pasa a sitio definitivo.","Confirmar el uso del caso en materiales públicos."],"ejecutor_sugerido":"por confirmar","stack":["HTML + 3D (glb)"],"dominio_repo":"eccelenza.com (sin repo git)"},"laboratorios":{"nombre":"Laboratorios (CRM-ARM)","empresa":"Vector Inside (prospecto)","que_es":"Prospecto para una propuesta de CRM-ARM con Master Vector. Su demo y cotización están en el repo de Vector Inside.","estado_hoy":["Prospecto (grafo).","Demo y cotización publicadas en el repo de Vector Inside."],"fases":[{"fase":"Cotización CRM-ARM","estado":"en curso","detalle":"Publicada en el repo; seguimiento por confirmar."},{"fase":"Cierre comercial","estado":"pendiente","detalle":"Por confirmar."}],"alertas":["Carpeta de origen por ubicar (grafo)."],"siguientes_pasos":["Confirmar el estado comercial.","Definir el uso de Master Vector."],"ejecutor_sugerido":"por confirmar","stack":["HTML estático (demo)"],"dominio_repo":"Vector-Inside-Web3.0 (demos/laboratorio, cotizacion/)"},"brevemente":{"nombre":"Brevemente","empresa":"SyborX","que_es":"Sistema de SyborX, producto de la empresa. Está fuera de los agentes de desarrollo hasta nuevo aviso.","estado_hoy":["Restricción del grafo: fuera de los agentes de desarrollo hasta nuevo aviso.","Repo en main; compilado."],"fases":[{"fase":"Sistema web","estado":"en curso","detalle":"Compilado; estado funcional por confirmar."}],"alertas":["No tocar hasta nuevo aviso."],"siguientes_pasos":["Esperar aviso antes de trabajarlo.","Crear el documento maestro cuando se autorice."],"ejecutor_sugerido":"Sin asignar hasta nuevo aviso","stack":["Next (compilado)"],"dominio_repo":"Brevemente-Web-System"},"4guard":{"nombre":"4GUARD WMS","empresa":"SyborX","que_es":"Sistema de gestión de almacén de SyborX, con presentaciones para clientes publicadas en syborx.com. Está fuera de los agentes de desarrollo hasta nuevo aviso.","estado_hoy":["Presentaciones del plan de transición y para clientes publicadas en syborx.com (nov).","Restricción del grafo: fuera de los agentes de desarrollo hasta nuevo aviso."],"fases":[{"fase":"Presentaciones para clientes","estado":"hecha","detalle":"Publicadas en syborx.com."},{"fase":"Sistema WMS (frontend y backend)","estado":"en curso","detalle":"Estado por confirmar."}],"alertas":["5 cambios sin commit y 3 commits sin push en el repo de syborx.com.","Fuera de los agentes de desarrollo hasta nuevo aviso."],"siguientes_pasos":["Hacer commit y push de los cambios pendientes.","Confirmar el estado del sistema FE y BE."],"ejecutor_sugerido":"Sin asignar hasta nuevo aviso","stack":["FE + BE (por confirmar)"],"dominio_repo":"4Guard_FE_UI"},"studios":{"nombre":"Vector Inside Studios","empresa":"Vector Inside","que_es":"Línea de servicio de Vector Inside con invitaciones y piezas a medida, alojada en vectorinside.com/studios.","estado_hoy":["Línea publicada dentro del repo de Vector Inside."],"fases":[{"fase":"Línea Studios publicada","estado":"hecha","detalle":"Alojada en vectorinside.com/studios."},{"fase":"Catálogo de servicios","estado":"pendiente","detalle":"Por confirmar."}],"alertas":["Hereda el deploy por FTP a Hostinger al hacer push a main."],"siguientes_pasos":["Definir el catálogo de servicios.","Revisar qué piezas quedan públicas."],"ejecutor_sugerido":"por confirmar","stack":["HTML y JS estático"],"dominio_repo":"vectorinside.com/studios (repo Vector-Inside-Web3.0)"},"canal-agencia":{"nombre":"Canal de YouTube y redes de Vector Inside","empresa":"Vector Inside","que_es":"Canal de contenido de Vector Inside en YouTube, Facebook, TikTok e Instagram, pensado para alimentar la captación.","estado_hoy":["Sin documento maestro ni repo identificados."],"fases":[{"fase":"Producción de contenido","estado":"pendiente","detalle":"Por confirmar."}],"alertas":["Sin maestro ni repo: datos por confirmar."],"siguientes_pasos":["Crear el documento maestro.","Definir el calendario de publicación en Vector Community."],"ejecutor_sugerido":"por confirmar","stack":["por confirmar"],"dominio_repo":"por confirmar"},"argos":{"nombre":"ARGOS (IA de SyborX)","empresa":"SyborX","que_es":"IA de SyborX. Recibe el contexto de agentes y repos, detecta avances, alertas y faltantes, y propone opciones a Dirección. Nada se ejecuta sin que Dirección lo autorice.","estado_hoy":["Opera en los 6 pasos del pipeline: agentes alimentan, Argos analiza, propone, Dirección autoriza, ejecutor asignado y Next Bridge ejecuta.","Versión de demostración con datos ilustrativos."],"fases":[{"fase":"Fases del proyecto","estado":"por confirmar","detalle":"Fases por confirmar."}],"alertas":["Ninguna ejecución sin autorización de Dirección."],"siguientes_pasos":["Por confirmar."],"ejecutor_sugerido":"por confirmar","stack":[],"dominio_repo":"por confirmar"},"next-bridge":{"nombre":"Next Bridge","empresa":"SyborX","que_es":"Puente escritorio y móvil hacia la Mac. Modo cercano por Bluetooth y modo remoto por Tailscale.","estado_hoy":["Versión de escritorio en demo.","Rutas disponibles: Bluetooth (cercano) y Tailscale (remoto)."],"fases":[{"fase":"Fases del proyecto","estado":"por confirmar","detalle":"Fases por confirmar."}],"alertas":["Alertas por confirmar."],"siguientes_pasos":["Por confirmar."],"ejecutor_sugerido":"por confirmar","stack":[],"dominio_repo":"por confirmar"},"ejecutores":{"nombre":"Ejecutores","empresa":"SyborX y Vector Inside","que_es":"Claude, Gemini/Antigravity y Opus con trimodelo. Reciben la instrucción ya autorizada y la ejecutan.","estado_hoy":["Ejecutores disponibles: Claude, Gemini/Antigravity y Opus con trimodelo.","Solo actúan después de que Dirección autoriza."],"fases":[{"fase":"Fases del proyecto","estado":"por confirmar","detalle":"Fases por confirmar."}],"alertas":["Ninguna ejecución sin autorización de Dirección."],"siguientes_pasos":["Por confirmar."],"ejecutor_sugerido":"por confirmar","stack":[],"dominio_repo":"por confirmar"}},"cronograma_general":[{"fase":"1 · Fundación","fechas":"1 al 7 dic 2026","objetivo":"Maestros de los proyectos comerciales y agentes creados","estado":"cerrada (pendiente visto bueno)"},{"fase":"2 · Sistema comercial básico","fechas":"8 al 21 dic 2026","objetivo":"Oferta y precios por línea, páginas de aterrizaje de las 4 marcas, tenants piloto cargados en Vector Community, primer lote de contenido","estado":"pendiente (decisiones de Dirección)"},{"fase":"3 · Front nuevo de Vector Community","fechas":"8 al 28 dic 2026 (en paralelo)","objetivo":"Interfaz minimalista y módulo de proyectos y tareas","estado":"en preparación"},{"fase":"4 · Captación en marcha","fechas":"4 al 31 ene 2027","objetivo":"Pautas de prueba activas, 30 cuentas ABM contactadas, 5 pilotos de Lealtix, demo de IntegritUS","estado":"pendiente"},{"fase":"5 · Medir y escalar","fechas":"1 al 28 feb 2027","objetivo":"Costo por lead y por cliente reales; se escala lo que funcionó","estado":"pendiente"}]};
+var reduce=!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+var cv=document.getElementById('cv'),ctx=cv.getContext('2d'),main=document.getElementById('main');
+var TAU=Math.PI*2;
+function $(id){return document.getElementById(id)}
+function el(t,cls,txt){var e=document.createElement(t);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
+var CAPA_COL=['#fff1d6','#c3f400','#80b8ff','#5ee0e8','#8fa3b8','#ffb547','#ffffff'];
+var CAPA_SHORT=['Núcleo','Empresas','Productos','IA y control','Clientes','','Agentes'];
+var CAPAS=G.capas.map(function(c){return c.id});
+var TIPO_COL={coordina:'#aa8bfb',autoriza:'#d9b963',alianza:'#e6c76a',producto_de:'#80b8ff',cliente_de:'#9fb4cc',herramienta:'#5ee0e8',puente:'#ff7ad9',alimenta:'#7be0a0',experto_en:'#cfd2dc'};
+var TIPO_LBL={coordina:'Coordina',autoriza:'Autoriza',alianza:'Alianza',producto_de:'Producto de',cliente_de:'Cliente de',herramienta:'Herramienta',puente:'Puente',alimenta:'Alimenta',experto_en:'Experto en'};
+var TIPOS=Object.keys(TIPO_COL);
+var EMP_COL={'SyborX':'#e6c76a','Vector Inside':'#c3f400','Ambas':'#80b8ff'};
+var EMPS=['SyborX','Vector Inside','Ambas'];
+var NSIZE=[16,13,9,7.5,6.5,6,3];
+var RAD={2:265,3:350,4:415,6:480};
+var SPD={2:0.05,3:-0.04,4:0.03,6:0.13};
+var TILT={2:[0.35,0.1],3:[-0.55,0.4],4:[0.85,-0.3],6:[1.15,0.6]};
+var FIX={argos:[0,10,0],direccion:[0,-90,0],'vector-inside':[-175,0,0],syborx:[175,0,0]};
+var CAMD=1500;
+var ESTADO_CLS={'activo':'activo','en desarrollo':'dev','piloto':'piloto','prospecto':'pros'};
+
+// ---- datos
+var N=G.nodos,E=G.enlaces,idx={},i,j,k;
+for(i=0;i<N.length;i++)idx[N[i].id]=i;
+var byCapa={};
+for(i=0;i<N.length;i++){var c0=N[i].capa;(byCapa[c0]=byCapa[c0]||[]).push(i)}
+var NL=N.length;
+var PX=new Float32Array(NL),PY=new Float32Array(NL),PZ=new Float32Array(NL),WX=new Float32Array(NL),WZ=new Float32Array(NL);
+var SX=new Float32Array(NL),SY=new Float32Array(NL),SP=new Float32Array(NL);
+var ANG0=new Float32Array(NL);
+for(var cc in byCapa){var arr=byCapa[cc];for(j=0;j<arr.length;j++)ANG0[arr[j]]=j/arr.length*TAU+(+cc)*0.7}
+var adj=N.map(function(){return[]}),nb=N.map(function(){return[]});
+var EA=new Int16Array(E.length),EB=new Int16Array(E.length);
+for(i=0;i<E.length;i++){EA[i]=idx[E[i].de];EB[i]=idx[E[i].a];adj[EA[i]].push(i);adj[EB[i]].push(i);nb[EA[i]].push(EB[i]);nb[EB[i]].push(EA[i])}
+var bridgeNode=new Uint8Array(NL);
+function sizeOf(n){return n.id==='direccion'?9:NSIZE[n.capa]}
+var IARG=idx.argos,IDIR=idx.direccion,IEJ=idx.ejecutores,INB=idx['next-bridge'];
+var isProj=N.map(function(n){return n.avance!=null});
+
+// ---- estado
+var layerOn=[1,1,1,1,1,1,1],typeOn={};
+TIPOS.forEach(function(t){typeOn[t]=t!=='experto_en'});
+var empOn={'SyborX':true,'Vector Inside':true,'Ambas':true};
+var tAnim=0,clk=0,yaw=0.45,pitch=0.38,zoom=1,hover=-1,sel=-1,match=null;
+var focusK=-1,focusLeft=0;
+var W=0,H=0,dpr=1;
+var nbr=new Uint8Array(NL),order=[];
+for(i=0;i<NL;i++)order.push(i);
+var ringPts=[];for(i=0;i<=72;i++)ringPts.push(i/72*TAU);
+var mode='bt',argosOn=true,chat=null;
+
+// ---- barra superior
+var pBT=$('pBT'),pTS=$('pTS'),pAL=$('pAL');
+function setMode(m){mode=m;
+ pBT.className='pill '+(m==='bt'?'on':'off');pBT.setAttribute('aria-pressed',m==='bt');
+ pTS.className='pill '+(m==='ts'?'on':'off');pTS.setAttribute('aria-pressed',m==='ts');
+ pBT.title=m==='bt'?'Conectado':'En espera';pTS.title=m==='ts'?'Conectado':'En espera'}
+pBT.addEventListener('click',function(){setMode('bt')});
+pTS.addEventListener('click',function(){setMode('ts')});
+pAL.addEventListener('click',function(){argosOn=!argosOn;
+ pAL.className='pill '+(argosOn?'on':'bad');pAL.setAttribute('aria-pressed',argosOn);
+ pAL.lastChild.textContent=argosOn?'Argos local':'Argos local · fuera de línea';renderEvt()});
+setMode('bt');
+var clockEl=$('clock');
+function pad(n){return n<10?'0'+n:''+n}
+function hhmmss(){var d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds())}
+function tick(){clockEl.textContent=hhmmss()}tick();setInterval(tick,1000);
+var dl=$('nombres');
+N.forEach(function(n){var o=document.createElement('option');o.value=n.nombre;dl.appendChild(o)});
+var q=$('q');
+q.addEventListener('input',function(){
+ var v=q.value.trim().toLowerCase();
+ if(!v){match=null;return}
+ match=new Uint8Array(NL);var any=0;
+ N.forEach(function(n,kk){if(n.nombre.toLowerCase().indexOf(v)>=0){match[kk]=1;any=1}});
+ if(!any)match=new Uint8Array(NL)});
+q.addEventListener('keydown',function(e){
+ if(e.key==='Enter'){var v=q.value.trim().toLowerCase();if(!v)return;
+  var f=-1,kk;for(kk=0;kk<NL;kk++){if(N[kk].nombre.toLowerCase()===v){f=kk;break}}
+  if(f<0)for(kk=0;kk<NL;kk++){if(N[kk].nombre.toLowerCase().indexOf(v)>=0){f=kk;break}}
+  if(f>=0){selectNode(f);focusOn(f)}}
+ if(e.key==='Escape'){q.value='';match=null}});
+q.addEventListener('change',function(){var v=q.value.trim().toLowerCase();for(var kk=0;kk<NL;kk++)if(N[kk].nombre.toLowerCase()===v){selectNode(kk);focusOn(kk);break}});
+
+// ---- sidebar
+var chEmp=$('chEmp'),chCapas=$('chCapas'),chipCapa={};
+EMPS.forEach(function(e){
+ var b=el('button','chip');b.type='button';b.setAttribute('aria-pressed','true');
+ var d=el('i');d.style.background=EMP_COL[e];b.appendChild(d);b.appendChild(document.createTextNode(e));
+ b.addEventListener('click',function(){empOn[e]=!empOn[e];b.setAttribute('aria-pressed',empOn[e]);renderList()});
+ chEmp.appendChild(b)});
+CAPAS.forEach(function(cp){
+ var b=el('button','chip');b.type='button';b.setAttribute('aria-pressed','true');
+ var d=el('i');d.style.background=CAPA_COL[cp];b.appendChild(d);b.appendChild(document.createTextNode(CAPA_SHORT[cp]));
+ b.addEventListener('click',function(){layerOn[cp]=layerOn[cp]?0:1;b.setAttribute('aria-pressed',!!layerOn[cp]);if(sel>=0&&!layerOn[N[sel].capa])closeSel()});
+ chipCapa[cp]=b;chCapas.appendChild(b)});
+var listEl=$('list');
+function renderList(){
+ listEl.textContent='';
+ EMPS.forEach(function(e){
+  if(!empOn[e])return;
+  var items=[];N.forEach(function(n,kk){if(isProj[kk]&&n.empresa===e)items.push(kk)});
+  if(!items.length)return;
+  var h=el('h3');var sq=el('i');sq.style.background=EMP_COL[e];h.appendChild(sq);h.appendChild(document.createTextNode(e+' · '+items.length));listEl.appendChild(h);
+  items.forEach(function(kk){
+   var n=N[kk],b=el('button','pj');b.type='button';b.setAttribute('aria-current',kk===sel?'true':'false');
+   var r1=el('div','r1');var d=el('span','dot '+(ESTADO_CLS[n.estado]||''));d.title=n.estado;r1.appendChild(d);
+   r1.appendChild(el('span','nm',n.nombre));r1.appendChild(el('span','pc',n.avance+'%'));b.appendChild(r1);
+   var bar=el('div','bar');var f=el('i');f.style.width=n.avance+'%';bar.appendChild(f);b.appendChild(bar);
+   if(n.fuera)b.appendChild(el('small',null,'fuera de agentes'));
+   b.addEventListener('click',function(){selectNode(kk);focusOn(kk)});
+   listEl.appendChild(b)})})}
+renderList();
+
+// ---- panel derecho
+var detail=$('detail');
+var FIELDS=[['rol','Rol'],['meta','Meta'],['rubro','Rubro'],['dominio','Dominio'],['nota','Nota']];
+function alertIcon(){var s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('viewBox','0 0 16 16');s.setAttribute('fill','none');s.setAttribute('stroke','currentColor');s.setAttribute('stroke-width','1.6');s.setAttribute('stroke-linecap','round');s.setAttribute('stroke-linejoin','round');s.setAttribute('aria-hidden','true');var p=document.createElementNS('http://www.w3.org/2000/svg','path');p.setAttribute('d','M8 2l6.5 11.5h-13zM8 6.5v3.5M8 12v.01');s.appendChild(p);return s}
+function renderSummary(){
+ detail.textContent='';
+ detail.appendChild(el('h2',null,'Resumen general'));
+ detail.appendChild(el('div','meta','Proyectos de SyborX y Vector Inside · datos de demostración'));
+ var st=el('div','stats');
+ EMPS.forEach(function(e){var c=0;N.forEach(function(n,kk){if(isProj[kk]&&n.empresa===e)c++});
+  var s=el('div','stat');s.appendChild(el('b',null,String(c)));s.appendChild(el('span',null,e));st.appendChild(s)});
+ detail.appendChild(st);
+ var al=[];N.forEach(function(n,kk){if(n.alerta)al.push(kk)});
+ detail.appendChild(el('h3',null,'Alertas activas ('+al.length+')'));
+ al.forEach(function(kk){var b=el('button','al');b.type='button';b.appendChild(alertIcon());
+  var d=el('div');d.appendChild(el('b',null,N[kk].nombre));d.appendChild(el('span',null,N[kk].alerta));b.appendChild(d);
+  b.addEventListener('click',function(){selectNode(kk);focusOn(kk)});detail.appendChild(b)});
+ var fa=[];N.forEach(function(n,kk){if(n.fuera)fa.push(n.nombre)});
+ if(fa.length){detail.appendChild(el('h3',null,'Fuera de agentes'));detail.appendChild(el('div','meta',fa.join(' · ')+' · visibles en la red, sin agentes de desarrollo hasta nuevo aviso.'))}
+ detail.appendChild(el('div','meta','Haz clic en un nodo o en un proyecto de la lista para ver su detalle.'));
+ detail.scrollTop=0}
+function renderDetail(kk){
+ var n=N[kk];detail.textContent='';
+ var x=el('button','btn','Quitar selección');x.type='button';x.style.float='right';x.addEventListener('click',closeSel);detail.appendChild(x);
+ detail.appendChild(el('h2',null,n.nombre));
+ var capaNm='';G.capas.forEach(function(c){if(c.id===n.capa)capaNm=c.nombre});
+ detail.appendChild(el('div','meta',n.tipo+' · '+capaNm));
+ var bd=el('div','badges');
+ if(n.empresa){var b1=el('span','bd');var d1=el('i');d1.style.cssText='width:8px;height:8px;border-radius:2px;display:inline-block;background:'+EMP_COL[n.empresa];b1.appendChild(d1);b1.appendChild(document.createTextNode(n.empresa));bd.appendChild(b1)}
+ if(n.estado){var b2=el('span','bd');b2.appendChild(el('span','dot '+(ESTADO_CLS[n.estado]||'')));b2.appendChild(document.createTextNode(n.estado));bd.appendChild(b2)}
+ if(n.fuera)bd.appendChild(el('span','bd warn','fuera de agentes'));
+ if(bd.childNodes.length)detail.appendChild(bd);
+ if(n.avance!=null){var av=el('div','av');var r=el('div','row');r.appendChild(el('span',null,'AVANCE'));r.appendChild(el('span',null,n.avance+'%'));av.appendChild(r);var bar=el('div','bar');var f=el('i');f.style.width=n.avance+'%';bar.appendChild(f);av.appendChild(bar);detail.appendChild(av)}
+ if(n.alerta){var a=el('div','al');a.appendChild(alertIcon());var dd=el('div');dd.appendChild(el('b',null,'Alerta'));dd.appendChild(el('span',null,n.alerta));a.appendChild(dd);detail.appendChild(a)}
+ var d=el('dl'),has=0;
+ FIELDS.forEach(function(f){if(n[f[0]]!=null&&n[f[0]]!==''){has=1;d.appendChild(el('dt',null,f[1]));var dd2=el('dd',f[0]==='dominio'?'mono':null,String(n[f[0]]));d.appendChild(dd2)}});
+ if(has)detail.appendChild(d);
+ var ags=[];adj[kk].forEach(function(ei){if(E[ei].tipo==='experto_en'&&EB[ei]===kk&&ags.indexOf(EA[ei])<0)ags.push(EA[ei])});
+ if(ags.length){detail.appendChild(el('h3',null,'Agentes expertos conectados ('+ags.length+')'));
+  var w=el('div','ags');ags.forEach(function(g){var b=el('button','chip',N[g].nombre);b.type='button';b.addEventListener('click',function(){selectNode(g)});w.appendChild(b)});detail.appendChild(w)}
+ var groups={};
+ adj[kk].forEach(function(ei){var e=E[ei];if(e.tipo==='experto_en'&&EB[ei]===kk)return;var out=EA[ei]===kk,o=out?EB[ei]:EA[ei];(groups[e.tipo]=groups[e.tipo]||[]).push({o:o,out:out,nota:e.nota})});
+ var tot=0;for(var t0 in groups)tot+=groups[t0].length;
+ detail.appendChild(el('h3',null,'Enlaces ('+tot+')'));
+ TIPOS.forEach(function(t){var g=groups[t];if(!g)return;
+  var h=el('h3');var ln=el('i');ln.style.borderTopColor=TIPO_COL[t];if(t==='puente')ln.style.borderTopStyle='dotted';h.appendChild(ln);
+  h.appendChild(document.createTextNode(TIPO_LBL[t]+' · '+g.length));detail.appendChild(h);
+  g.forEach(function(cn){var b=el('button','cn');b.type='button';b.appendChild(document.createTextNode((cn.out?'→ ':'← ')+N[cn.o].nombre));
+   if(cn.nota)b.appendChild(el('small',null,cn.nota));b.addEventListener('click',function(){selectNode(cn.o)});detail.appendChild(b)})});
+ detail.scrollTop=0}
+function selectNode(kk){
+ if(!layerOn[N[kk].capa]){layerOn[N[kk].capa]=1;chipCapa[N[kk].capa].setAttribute('aria-pressed','true')}
+ sel=kk;renderDetail(kk);renderList();if(chat)chatFocusSet(kk)}
+function closeSel(){sel=-1;renderSummary();renderList();if(chat)chatFocusSet(-1)}
+document.addEventListener('keydown',function(e){if(e.key==='Escape'&&sel>=0&&document.activeElement!==q)closeSel()});
+renderSummary();
+function focusOn(kk){focusK=kk;focusLeft=reduce?0.05:1.5}
+
+// ---- feed
+var feed=[],feedEl=$('feed');
+function renderFeed(){
+ feedEl.textContent='';
+ if(!feed.length){feedEl.appendChild(el('li','empty','Sin actividad todavía.'));return}
+ feed.forEach(function(f){var li=el('li');li.appendChild(el('time',null,f.t));var s=el('span');
+  if(f.no)s.className='no';s.appendChild(document.createTextNode(f.txt));
+  if(f.rt){s.appendChild(document.createTextNode(' '));s.appendChild(el('span','rt',f.rt))}
+  li.appendChild(s);feedEl.appendChild(li)})}
+function pushFeed(txt,rt,no){feed.unshift({t:hhmmss(),txt:txt,rt:rt,no:no});if(feed.length>8)feed.length=8;renderFeed()}
+renderFeed();
+
+// ---- simulación
+var EVENTS=[
+ {n:'integritus',ag:'ag-sistemas',txt:'IntegritUS: módulo de roles al 80%. Falta el manual del rol Contador.',ej:'Sonnet',res:'IntegritUS: manual del rol Contador redactado y enviado a revisión.'},
+ {n:'lealtix',ag:'ag-finanzas',txt:'Lealtix: alerta, la demo para restaurante piloto vence el viernes.',ej:'Gemini/Antigravity',res:'Lealtix: demo del restaurante piloto actualizada antes del viernes.'},
+ {n:'vector-community',ag:'ag-mercadotecnia',txt:'Vector Community: piloto interno listo para la campaña SyborX.',ej:'Claude',res:'Vector Community: piloto enlazado a la campaña SyborX.'},
+ {n:'laboratorios',ag:'ag-ia',txt:'Laboratorios (CRM-ARM): falta la cotización final.',ej:'Opus trimodelo',res:'Laboratorios (CRM-ARM): cotización final en borrador para Dirección.'}];
+var AUTO_AT=6.5,END_AFTER=5.5;
+var sim={state:'idle',wait:3,i:-1,t:0,auth:false,authAt:AUTO_AT,disc:false,manual:false,paths:null,ev:null,ended:0};
+var pipeSteps=[].slice.call(document.querySelectorAll('#steps .step'));
+var lastStep=-1,evtEl=$('evt'),propEl=$('prop');
+function bfs(a,b,avoid){
+ var prev={},qu=[a],seen={};seen[a]=1;
+ while(qu.length){var u=qu.shift();if(u===b)break;
+  for(var z=0;z<nb[u].length;z++){var v=nb[u][z];if(seen[v]||v===avoid)continue;seen[v]=1;prev[v]=u;qu.push(v)}}
+ if(!seen[b])return [a,b];
+ var p=[b];while(p[0]!==a)p.unshift(prev[p[0]]);return p}
+function startEvent(n){
+ var ev=EVENTS[n],pj=idx[ev.n],ag=idx[ev.ag];
+ sim.i=n;sim.ev=ev;sim.state='run';sim.t=0;sim.auth=false;sim.authAt=AUTO_AT;sim.disc=false;sim.manual=false;sim.propShown=false;
+ sim.pj=pj;
+ sim.paths={A:bfs(ag,pj,IARG),P:bfs(pj,IARG,-1),D:[IDIR,IARG],X:[IARG,IEJ],B:[IEJ,INB],R:[INB,IARG]};
+ hideProp();renderEvt();setSteps(1)}
+function stepOf(){
+ if(sim.state!=='run')return 0;var t=sim.t;
+ if(sim.disc)return 3;
+ if(t<2)return 1;if(t<3.5)return 2;if(!sim.auth)return 3;
+ var r=t-sim.authAt;if(r<1.5)return 4;if(r<3.5)return 5;return 6}
+function setSteps(s){
+ if(s===lastStep)return;lastStep=s;
+ pipeSteps.forEach(function(e,z){e.classList.toggle('act',z+1===s);e.classList.toggle('done',s>0&&z+1<s)})}
+function renderEvt(){
+ evtEl.textContent='';
+ if(!argosOn){evtEl.appendChild(document.createTextNode('Argos local fuera de línea. La simulación espera la reconexión.'));return}
+ if(sim.state==='run'){var b=el('b',null,'Evento '+(sim.i+1)+'/4');evtEl.appendChild(b);evtEl.appendChild(document.createTextNode(' '+sim.ev.txt+'  ·  ejecutor: '+sim.ev.ej))}
+ else evtEl.appendChild(document.createTextNode('En espera del siguiente evento demo.'))}
+function hideProp(){propEl.className='';propEl.textContent=''}
+var propCd=null,propSt=null,propActs=null;
+function showProp(){
+ propEl.textContent='';propEl.className='show';
+ propEl.appendChild(el('span','lbl','Propuesta de Argos'));
+ propEl.appendChild(el('p',null,sim.ev.txt));
+ propEl.appendChild(el('div','ej','Ejecutor sugerido: '+sim.ev.ej));
+ propActs=el('div','acts');
+ var ba=el('button','btn primary','Autorizar');ba.type='button';ba.addEventListener('click',function(){authorize(true)});
+ var bd=el('button','btn danger','Descartar');bd.type='button';bd.addEventListener('click',discard);
+ propActs.appendChild(ba);propActs.appendChild(bd);propEl.appendChild(propActs);
+ var cd=el('div','cd');propCd=el('i');cd.appendChild(propCd);propEl.appendChild(cd);
+ propSt=el('div','st mono','Se autoriza sola en 3 s');propSt.style.color='var(--gold)';propEl.appendChild(propSt)}
+function authorize(manual){
+ if(sim.state!=='run'||sim.auth||sim.disc||sim.t<3.5)return;
+ sim.auth=true;sim.manual=manual;sim.authAt=sim.t;
+ if(propActs){propActs.style.display='none'}
+ if(propSt){propSt.textContent=manual?'Autorizada por Dirección':'Autorizada automáticamente (demo)';propSt.style.color='var(--ok)'}
+ if(propCd)propCd.style.width='0%'}
+function discard(){
+ if(sim.state!=='run'||sim.auth||sim.disc)return;
+ sim.disc=true;
+ if(propActs)propActs.style.display='none';
+ if(propSt){propSt.textContent='Descartada por Dirección';propSt.style.color='var(--bad)'}
+ if(propCd)propCd.style.width='0%';
+ pushFeed(sim.ev.txt+' Propuesta descartada.',null,true);
+ sim.ended=1.6;sim.state='fin'}
+function finish(){
+ var rt=mode==='bt'?'vía Bluetooth':'vía Tailscale';
+ pushFeed(sim.ev.res+' Ejecutó '+sim.ev.ej+'.',rt,false);
+ sim.state='fin';sim.ended=1.2}
+function simUpdate(dt){
+ if(!argosOn)return;
+ if(sim.state==='idle'){sim.wait-=dt;if(sim.wait<=0)startEvent((sim.i+1)%EVENTS.length);return}
+ if(sim.state==='fin'){sim.ended-=dt;if(sim.ended<=0){sim.state='idle';sim.wait=1.5;hideProp();setSteps(0);renderEvt()}return}
+ sim.t+=dt;
+ if(sim.t>=3.5&&!sim.propShown){sim.propShown=true;showProp()}
+ if(sim.propShown&&!sim.auth&&!sim.disc){
+  if(propCd)propCd.style.width=Math.max(0,(AUTO_AT-sim.t)/(AUTO_AT-3.5)*100)+'%';
+  if(sim.t>=AUTO_AT)authorize(false)}
+ setSteps(stepOf());
+ if(sim.auth&&sim.t-sim.authAt>=END_AFTER)finish()}
+$('bSim').addEventListener('click',function(){
+ if(!argosOn){pAL.click()}
+ if(sim.state==='run'){hideProp()}
+ startEvent((sim.i+1)%EVENTS.length)});
+renderEvt();setSteps(0);
+
+
+// ---- chat con Argos
+var KBP=KB.proyectos;
+var CTX='[Contexto: responde como ARGOS, IA de SyborX. Limítate a proyectos de SyborX y Vector Inside. No menciones proyectos personales ni ORUS.]';
+function norm(s){return String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'')}
+function esc(s){return s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}
+var MANUAL={integritus:['integrity','integrity nexus 360','sentinel nexus 360'],'vector-community':['community','vector comunity'],'syborx-admin':['syborx.com/admin','panel admin','panel administrativo','syborx admin'],'bjg-mx':['bjg mexico','bjg mx','juridico guadarrama','guadarrama'],'bjg-usa':['bjg usa','bjg eeuu'],laboratorios:['crm arm','crm-arm','laboratorio'],'4guard':['4 guard','4guard wms'],studios:['vector inside studios'],'canal-agencia':['canal','youtube','redes de vector inside'],'next-bridge':['nextbridge','bridge'],ejecutores:['ejecutor'],karloz:['karloz vazquez'],'vector-inside':['vectorinside.com','sitio de vector inside'],syborx:['sitio de syborx'],direccion:['direccion']};
+var ALIAS=[];
+(function(){
+ N.forEach(function(n){
+  if(n.capa===6||!KBP[n.id])return;
+  var s={},id=n.id;
+  function add(a){a=norm(a).trim();if(a.length>1)s[a]=1}
+  if(id!=='syborx'&&id!=='vector-inside'){add(id.replace(/-/g,' '));add(n.nombre);var kn=KBP[id].nombre;add(kn.replace(/\(.*?\)/g,''));var m=kn.match(/\((.*?)\)/);if(m)add(m[1])}
+  (MANUAL[id]||[]).forEach(add);
+  Object.keys(s).forEach(function(a){ALIAS.push({a:a,id:id,re:new RegExp('(^|[^a-z0-9])'+esc(a)+'(?![a-z0-9])')})})});
+ ALIAS.sort(function(x,y){return y.a.length-x.a.length})})();
+function detect(qn){
+ var ids=[],w=qn;
+ ALIAS.forEach(function(A){if(A.re.test(w)){if(ids.indexOf(A.id)<0)ids.push(A.id);w=w.replace(A.re,' ')}});
+ var co=null;if(/(^|[^a-z0-9])syborx(?![a-z0-9])/.test(w))co='SyborX';else if(/vector inside|vectorinside/.test(w))co='Vector Inside';
+ return {ids:ids,co:co}}
+function nodeOf(id){return idx[id]!=null?N[idx[id]]:null}
+function nm(id){var n=nodeOf(id);return n?n.nombre:KBP[id].nombre}
+function bold(id){return '**'+nm(id)+'**'}
+function curFase(kp){var f=kp.fases||[],z;for(z=0;z<f.length;z++)if(f[z].estado==='en curso')return f[z];for(z=0;z<f.length;z++)if(f[z].estado==='pendiente')return f[z];return f.length?f[f.length-1]:null}
+function cut(s,n){s=String(s);return s.length>n?s.slice(0,n-1)+'…':s}
+function head(id){var n=nodeOf(id),a=[];if(n&&n.avance!=null)a.push('avance '+n.avance+'%');if(n&&n.estado)a.push('estado del demo: '+n.estado);return bold(id)+(a.length?' · '+a.join(' · '):'')}
+function projList(){var r=[];N.forEach(function(n,k){if(isProj[k]&&KBP[n.id])r.push(n.id)});return r}
+function companyList(co){return projList().filter(function(id){var e=nodeOf(id).empresa;return e===co||e==='Ambas'})}
+function phaseNum(qn){var m=qn.match(/(?:^|[^a-z0-9])(?:fase|f|etapa)\s*(\d+)(?![0-9])/);return m?parseInt(m[1],10):0}
+function phaseByName(kp,qn){
+ var f=kp.fases||[],best=-1,bs=0;
+ f.forEach(function(ph,z){var pn=norm(ph.fase).replace(/[^a-z0-9 ]/g,' ');if(pn.trim().length>4&&qn.indexOf(pn.trim())>=0){best=z;bs=99;return}
+  var tk=pn.split(/\s+/).filter(function(x){return x.length>4}),c=0;tk.forEach(function(x){if(qn.indexOf(x)>=0)c++});
+  if(c>=2&&c>bs){bs=c;best=z}});
+ return best}
+function intentOf(qn){
+ if(/resumen|revision|panorama|\btodo\b/.test(qn))return 'resumen';
+ if(/cronograma|fechas|calendario/.test(qn))return 'crono';
+ if(/alerta|riesgo|problema|bloqueo/.test(qn))return 'alerta';
+ if(/que sigue|siguiente|pendiente|proximo|proxima/.test(qn))return 'sigue';
+ if(/\bfases?\b|etapa/.test(qn))return 'fase';
+ if(/estado|como va|avance|progreso/.test(qn))return 'estado';
+ if(/que es|de que trata|que hace/.test(qn))return 'quees';
+ return ''}
+function localAnswer(text,focusId){
+ var qn=norm(text),d=detect(qn),ids=d.ids,scope='';
+ if(ids.length)scope='proy';else if(d.co){ids=companyList(d.co);scope='emp'}else if(focusId&&KBP[focusId]){ids=[focusId];scope='proy'}else{ids=projList();scope='glob'}
+ var single=ids.length===1&&scope==='proy',L=[],it=intentOf(qn),pn=phaseNum(qn);
+ var title=scope==='emp'?'**'+d.co+'**: '+ids.length+' proyectos.':scope==='glob'?'**Todos los proyectos** ('+ids.length+').':'';
+ var cr=KB.cronograma_general||[];
+ if(pn&&scope==='glob'){var c=cr[pn-1];if(!c)return 'Fase '+pn+' del plan: por confirmar. El plan tiene '+cr.length+' fases.';
+  return '**Fase '+c.fase+'** · '+c.estado+'\n- Fechas: '+c.fechas+'\n- Objetivo: '+c.objetivo}
+ if(pn||(single&&phaseByName(KBP[ids[0]],qn)>=0&&it!=='fase'&&it!=='alerta'&&it!=='sigue')){
+  ids.forEach(function(id){var kp=KBP[id],f=kp.fases||[],z=pn?pn-1:phaseByName(kp,qn);
+   if(z<0||z>=f.length){L.push('- '+bold(id)+': fase '+(pn||'?')+' por confirmar'+(f.length?' (tiene '+f.length+' fases).':'.'));return}
+   var ph=f[z];L.push('**Fase '+(z+1)+' de '+nm(id)+'**: '+ph.fase+' · '+ph.estado);L.push('- '+(ph.detalle||'Detalle por confirmar.'))});
+  return L.join('\n')}
+ if(it==='crono'){L.push('**Cronograma general del plan**');cr.forEach(function(c){L.push('- **'+c.fase+'** ('+c.fechas+'): '+c.objetivo+' · '+c.estado)});return L.join('\n')}
+ if(it==='resumen'){
+  var hechas=[],alr=[],sig=[];
+  ids.forEach(function(id){var kp=KBP[id];(kp.fases||[]).forEach(function(f){if(f.estado==='hecha')hechas.push(f.fase+(single?'':' ('+nm(id)+')'))});
+   (nodeOf(id).alerta?[nodeOf(id).alerta]:[]).concat(kp.alertas||[]).slice(0,2).forEach(function(a){alr.push(cut(a,110)+(single?'':' ('+nm(id)+')'))});
+   (kp.siguientes_pasos||[]).slice(0,1).forEach(function(s){sig.push(s+' · ejecutor: '+(kp.ejecutor_sugerido||'por confirmar')+(single?'':' ('+nm(id)+')'))})});
+  var dir=(KBP.direccion&&KBP.direccion.siguientes_pasos)||[];
+  L.push('**Revisión en 5 puntos'+(single?' · '+nm(ids[0]):scope==='emp'?' · '+d.co:'')+'**');
+  L.push('- **1. Terminado:** '+(hechas.length?hechas.slice(0,5).join('; '):'por confirmar'));
+  L.push('- **2. Tarde contra cronograma:** por confirmar (el cronograma por proyecto aún no está cargado).');
+  L.push('- **3. Alertas:** '+(alr.length?alr.slice(0,4).join('; '):'ninguna registrada'));
+  L.push('- **4. Falta de Dirección:** '+(dir.length?dir.slice(0,3).join(' '):'por confirmar'));
+  var s3=single?(KBP[ids[0]].siguientes_pasos||[]).slice(0,3).map(function(s){return s+' · ejecutor: '+(KBP[ids[0]].ejecutor_sugerido||'por confirmar')}):sig.slice(0,3);
+  L.push('- **5. Tres siguientes tareas:** '+(s3.length?s3.map(function(s,z){return (z+1)+') '+s}).join(' '):'por confirmar'));
+  return L.join('\n')}
+ if(title)L.push(title);
+ function each(fn){ids.forEach(function(id){fn(id,KBP[id],nodeOf(id))})}
+ if(it==='estado'){
+  each(function(id,kp){
+   if(single){L.push(head(id));(kp.estado_hoy||[]).slice(0,4).forEach(function(s){L.push('- '+s)});var cf=curFase(kp);if(cf)L.push('- Fase actual: '+cf.fase+' ('+cf.estado+')')}
+   else{var n=nodeOf(id);L.push('- '+bold(id)+(n&&n.avance!=null?' · '+n.avance+'%':'')+(n&&n.estado?' · '+n.estado:'')+': '+cut((kp.estado_hoy||['por confirmar'])[0],95))}});return L.join('\n')}
+ if(it==='fase'){
+  each(function(id,kp){var f=kp.fases||[];
+   if(single){L.push('**Fases de '+nm(id)+'**');if(!f.length)L.push('- por confirmar');f.forEach(function(ph,z){L.push('- '+(z+1)+'. '+ph.fase+' · '+ph.estado)})}
+   else{var cf=curFase(kp);L.push('- '+bold(id)+': '+(cf?cf.fase+' ('+cf.estado+')':'por confirmar'))}});return L.join('\n')}
+ if(it==='alerta'){
+  each(function(id,kp,n){var al=(n&&n.alerta?['Alerta del demo: '+n.alerta]:[]).concat(kp.alertas||[]);
+   if(single){L.push('**Alertas de '+nm(id)+'**');if(!al.length)L.push('- ninguna registrada');al.forEach(function(a){L.push('- '+a)})}
+   else if(al.length)L.push('- '+bold(id)+': '+al.slice(0,2).map(function(a){return cut(a,90)}).join('; '))});
+  if(!single&&L.length<=(title?1:0))L.push('- Sin alertas registradas.');return L.join('\n')}
+ if(it==='sigue'){
+  each(function(id,kp){var s=kp.siguientes_pasos||[],ej=kp.ejecutor_sugerido||'por confirmar';
+   if(single){L.push('**Qué sigue en '+nm(id)+'**');if(!s.length)L.push('- por confirmar');s.forEach(function(x){L.push('- '+x)});L.push('- Ejecutor sugerido: '+ej)}
+   else L.push('- '+bold(id)+': '+cut(s[0]||'por confirmar',90)+' · ejecutor: '+ej)});return L.join('\n')}
+ if(it==='quees'){
+  each(function(id,kp){var st=(kp.stack||[]);
+   if(single){L.push(bold(id));L.push('- '+kp.que_es);L.push('- Stack: '+(st.length?st.join(', '):'por confirmar'));L.push('- Dominio y repo: '+(kp.dominio_repo||'por confirmar'))}
+   else L.push('- '+bold(id)+': '+cut(kp.que_es,100))});return L.join('\n')}
+ each(function(id,kp,n){
+  if(single){L.push(head(id));L.push('- '+cut(kp.que_es,220));var cf=curFase(kp);L.push('- Fase actual: '+(cf?cf.fase+' ('+cf.estado+')':'por confirmar'));var al=(n&&n.alerta)||(kp.alertas||[])[0];if(al)L.push('- Alerta: '+al)}
+  else{var cf2=curFase(kp);L.push('- '+bold(id)+(n&&n.avance!=null?' · '+n.avance+'%':'')+': '+(cf2?cf2.fase:'por confirmar'))}});
+ return L.join('\n')}
+
+// render seguro: texto, nunca HTML
+var NAMEPAT=null;
+(function(){var a=[];N.forEach(function(n,k){if(isProj[k])a.push(n.nombre)});a.sort(function(x,y){return y.length-x.length});NAMEPAT=new RegExp('('+a.map(esc).join('|')+')','i')})();
+function nodeByName(s){var l=s.toLowerCase();for(var k=0;k<NL;k++)if(isProj[k]&&N[k].nombre.toLowerCase()===l)return k;return -1}
+function linkify(par,s){
+ s.split(NAMEPAT).forEach(function(p,z){if(!p)return;
+  if(z%2===1){var k=nodeByName(p);if(k>=0){var b=el('button','plink',p);b.type='button';b.addEventListener('click',function(){selectNode(k);focusOn(k)});par.appendChild(b);return}}
+  par.appendChild(document.createTextNode(p))})}
+function inline(par,s){
+ s.split(/\*\*(.+?)\*\*/).forEach(function(p,z){if(!p)return;if(z%2===1){var b=el('strong');linkify(b,p);par.appendChild(b)}else linkify(par,p)})}
+function renderRich(box,text){
+ var ul=null;
+ String(text).split('\n').forEach(function(line){
+  var m=line.match(/^\s*[-*]\s+(.*)$/);
+  if(m){if(!ul){ul=el('ul');box.appendChild(ul)}var li=el('li');inline(li,m[1]);ul.appendChild(li);return}
+  ul=null;if(!line.trim())return;var p=el('p');inline(p,line);box.appendChild(p)})}
+function mentioned(text){
+ var w=norm(text),r=[];
+ ALIAS.forEach(function(A){var k=idx[A.id];if(!isProj[k])return;if(A.re.test(w)){if(r.indexOf(k)<0)r.push(k);w=w.replace(A.re,' ')}});
+ return r}
+
+chat={open:false,connected:false,thinking:false,checking:false,focus:-1,path:null,t0:0,hl:new Uint8Array(NL),hlT:0};
+var chEl=$('chat'),chBtn=$('chBtn'),chLog=$('chLog'),chIn=$('chIn'),chThink=$('chThink'),chMode=$('chMode'),chPin=$('chPin');
+function setChatMode(ok){chat.connected=ok;chMode.className='mode '+(ok?'ok':'loc');chMode.lastChild.textContent=ok?'Conectado':'Local'}
+function chatFocusSet(kk){chat.focus=(kk>=0&&KBP[N[kk].id])?kk:-1;chatFocusUpdate()}
+function chatFocusUpdate(){
+ var f=chat.focus;$('chFocusTxt').textContent='Foco: '+(f>=0?N[f].nombre:'todos');$('chFocusX').hidden=f<0;renderSugg()}
+$('chFocusX').addEventListener('click',function(){chat.focus=-1;chatFocusUpdate()});
+function renderSugg(){
+ var box=$('chSugg');if(!box)return;box.textContent='';
+ var f=chat.focus,n=f>=0?N[f].nombre:null;
+ var S=n?['Estado de '+n,'Fases de '+n,'Alertas de '+n,'¿Qué sigue en '+n+'?']:['Estado de IntegritUS','¿En qué fase va Vector Community?','Alertas activas de SyborX','¿Qué sigue en Lealtix?'];
+ box.appendChild(el('span','lbl','Sugerencias'));
+ S.forEach(function(s){var b=el('button',null,s);b.type='button';b.addEventListener('click',function(){ask(s)});box.appendChild(b)})}
+function resetLog(){chLog.textContent='';var sg=el('div','sg');sg.id='chSugg';chLog.appendChild(sg);renderSugg()}
+resetLog();
+function openChat(){
+ if(chat.open){chIn.focus();return}
+ chat.open=true;chEl.hidden=false;chBtn.hidden=true;chBtn.setAttribute('aria-expanded','true');chIn.focus();checkServer()}
+function closeChat(){chat.open=false;chEl.hidden=true;chBtn.hidden=false;chBtn.setAttribute('aria-expanded','false');chBtn.focus()}
+chBtn.addEventListener('click',openChat);
+$('chClose').addEventListener('click',closeChat);
+$('chClear').addEventListener('click',function(){if(chat.thinking)return;resetLog();chIn.focus()});
+chEl.addEventListener('keydown',function(e){if(e.key==='Escape'){e.stopPropagation();closeChat()}});
+document.addEventListener('keydown',function(e){
+ if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){var t=e.target&&e.target.tagName;if(t==='INPUT'||t==='TEXTAREA')return;e.preventDefault();openChat()}});
+function checkServer(){
+ if(chat.connected||chat.checking||!/^https?:$/.test(location.protocol)||!window.fetch)return;
+ chat.checking=true;
+ fetch('/api/health',{credentials:'same-origin'}).then(function(r){chat.checking=false;
+  if(r.status===200)setChatMode(true);else if(r.status===401){chPin.hidden=false;$('chPinIn').focus()}}).catch(function(){chat.checking=false})}
+$('chPinLocal').addEventListener('click',function(){chPin.hidden=true;chIn.focus()});
+$('chPinF').addEventListener('submit',function(e){
+ e.preventDefault();var pin=$('chPinIn').value;if(!pin)return;
+ fetch('/api/login',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin:pin})}).then(function(r){
+  if(r.ok){setChatMode(true);chPin.hidden=true;$('chPinIn').value='';$('chPinEr').textContent='';chIn.focus()}else $('chPinEr').textContent='PIN incorrecto.'}).catch(function(){chPin.hidden=true})});
+function scrollLog(){chLog.scrollTop=chLog.scrollHeight}
+function addUser(text){var sg=$('chSugg');if(sg)sg.remove();var m=el('div','m u');m.textContent=text;chLog.appendChild(m);scrollLog()}
+function addArgos(text,src,note){
+ var m=el('div','m a');renderRich(m,text);m.appendChild(el('div','src','Argos · '+src));
+ if(note)m.appendChild(el('div','nt',note));chLog.appendChild(m);scrollLog();
+ chat.hl.fill(0);mentioned(text).forEach(function(k){chat.hl[k]=1});chat.hlT=clk+4}
+function serverId(f){if(f<0)return null;var id=N[f].id;if(id==='next-bridge')return 'gemini-bridge';if(id==='argos'||id==='direccion'||id==='canal-agencia')return null;return id}
+function ask(text){
+ text=String(text).trim();if(!text||chat.thinking)return;
+ addUser(text);chIn.value='';
+ var f=chat.focus,fid=f>=0?N[f].id:null;
+ var d=detect(norm(text)),pj=d.ids.length?idx[d.ids[0]]:f;
+ chat.path=(pj>=0&&pj!==IARG)?bfs(pj,IARG,-1):null;chat.t0=clk;chat.thinking=true;chThink.hidden=false;$('chSend').disabled=true;
+ function done(t,src,note){chat.thinking=false;chat.path=null;chThink.hidden=true;$('chSend').disabled=false;addArgos(t,src,note);if(chat.open)chIn.focus()}
+ function local(note){setTimeout(function(){var a;try{a=localAnswer(text,fid)}catch(x){a='Por confirmar.'}done(a,'base local',note)},500+Math.random()*400)}
+ if(!chat.connected){local(null);return}
+ var ac=new AbortController(),to=setTimeout(function(){ac.abort()},60000);
+ fetch('/api/telemetry/chat',{method:'POST',credentials:'same-origin',signal:ac.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({message:CTX+'\n'+text,projectId:serverId(f),focusLabel:f>=0?N[f].nombre:null})})
+ .then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(j){clearTimeout(to);if(!j||j.ok===false||typeof j.reply!=='string')throw 0;done(j.reply,'servidor',null)})
+ .catch(function(){clearTimeout(to);local('Servidor no disponible, respondí con la base local.')})}
+$('chForm').addEventListener('submit',function(e){e.preventDefault();ask(chIn.value)});
+
+// ---- cámara
+function resetView(){yaw=0.45;pitch=0.38;zoom=1;focusLeft=0}
+$('bReset').addEventListener('click',resetView);
+function resize(){
+ var r=main.getBoundingClientRect();
+ dpr=Math.min(window.devicePixelRatio||1,3);W=Math.max(r.width,100);H=Math.max(r.height,100);
+ cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr)}
+window.addEventListener('resize',resize);resize();if(window.ResizeObserver)new ResizeObserver(resize).observe(main);
+$('hud').textContent=N.length+' nodos · '+E.length+' enlaces · arrastra para rotar · rueda para zoom · doble clic reinicia';
+var cy,sy_,cp,sp_,scale;
+function project(x,y,z,kk){
+ var x1=x*cy+z*sy_,z1=-x*sy_+z*cy;
+ var y2=y*cp-z1*sp_,z2=y*sp_+z1*cp;
+ var p=CAMD/(CAMD+z2);
+ SX[kk]=W*0.5+x1*p*scale;SY[kk]=H*0.5+y2*p*scale;SP[kk]=p;PZ[kk]=z2}
+var scr={x:0,y:0,p:1};
+function projScr(x,y,z){
+ var x1=x*cy+z*sy_,z1=-x*sy_+z*cy;
+ var y2=y*cp-z1*sp_,z2=y*sp_+z1*cp;
+ var p=CAMD/(CAMD+z2);
+ scr.x=W*0.5+x1*p*scale;scr.y=H*0.5+y2*p*scale;scr.p=p;return z2}
+function planePos(capa,ang,out){
+ var r=RAD[capa],lx=r*Math.cos(ang),lz=r*Math.sin(ang),t=TILT[capa];
+ var y1=-lz*Math.sin(t[0]),z1=lz*Math.cos(t[0]);
+ out[0]=lx*Math.cos(t[1])-y1*Math.sin(t[1]);
+ out[1]=lx*Math.sin(t[1])+y1*Math.cos(t[1]);
+ out[2]=z1}
+var tmp=[0,0,0];
+function depthA(z){var a=0.4+0.6*(1-(z+500)/1000);return a<0.2?0.2:a>1?1:a}
+function edgeVisible(e){return layerOn[N[EA[e]].capa]&&layerOn[N[EB[e]].capa]&&typeOn[E[e].tipo]}
+function dimEmp(kk){var e=N[kk].empresa;return e&&!empOn[e]}
+
+// ---- electrones de agentes (saltan entre los nodos de su especialidad)
+var EL=[];
+(function(){
+ for(var a=0;a<NL;a++){if(N[a].capa!==6)continue;var tg=[];
+  adj[a].forEach(function(ei){if(E[ei].tipo==='experto_en'&&EA[ei]===a&&tg.indexOf(EB[ei])<0)tg.push(EB[ei])});
+  if(!tg.length)continue;
+  EL.push({a:a,tg:tg,ci:0,cur:tg[0],prev:tg[0],hop:0,next:1.5+Math.random()*5,ang:Math.random()*TAU})}})();
+function elUpdate(dt){
+ if(reduce)return;
+ EL.forEach(function(e){e.ang+=dt*2.6;
+  if(e.hop>0){e.hop+=dt/0.7;if(e.hop>=1)e.hop=0}
+  else if(e.tg.length>1){e.next-=dt;if(e.next<=0){e.prev=e.cur;e.ci=(e.ci+1)%e.tg.length;e.cur=e.tg[e.ci];e.hop=0.0001;e.next=3.5+Math.random()*5}}})}
+function elPos(e,node){var r=(NSIZE[N[node].capa]+7)*SP[node];return [SX[node]+Math.cos(e.ang)*r,SY[node]+Math.sin(e.ang)*r*0.8]}
+
+// ---- pulsos
+function ptsOf(path){return path.map(function(kk){return[SX[kk],SY[kk]]})}
+function along(pts,u){
+ var L=[],tot=0,z;for(z=1;z<pts.length;z++){var d=Math.hypot(pts[z][0]-pts[z-1][0],pts[z][1]-pts[z-1][1]);L.push(d);tot+=d}
+ var s=u*tot;for(z=0;z<L.length;z++){if(s<=L[z]||z===L.length-1){var f=L[z]?Math.min(1,s/L[z]):0;return[pts[z][0]+(pts[z+1][0]-pts[z][0])*f,pts[z][1]+(pts[z+1][1]-pts[z][1])*f]}s-=L[z]}
+ return pts[pts.length-1]}
+function pulsePts(pts,u,col){
+ if(u<=0||u>=1)return;
+ if(reduce){ctx.globalAlpha=0.85;ctx.strokeStyle=col;ctx.lineWidth=2.2;ctx.setLineDash([]);ctx.beginPath();pts.forEach(function(p,z){z?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1])});ctx.stroke();return}
+ var fade=Math.min(1,u*8,(1-u)*8);
+ for(var z=6;z>=0;z--){var uu=u-z*0.018;if(uu<0)continue;var p=along(pts,uu);
+  ctx.globalAlpha=fade*(z?0.5/(z+1):1);ctx.fillStyle=col;ctx.beginPath();ctx.arc(p[0],p[1],z?3.2-z*0.3:3.6,0,TAU);ctx.fill()}
+ p=along(pts,u);ctx.globalAlpha=fade*0.22;ctx.fillStyle=col;ctx.beginPath();ctx.arc(p[0],p[1],10,0,TAU);ctx.fill()}
+function pulsePath(path,u,col){pulsePts(ptsOf(path),u,col)}
+function rr(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath()}
+function simDraw(){
+ if(sim.state!=='run'&&sim.state!=='fin'||!sim.paths)return;
+ var t=sim.t,P=sim.paths,GOLD='#d9b963',PUR='#aa8bfb',r=t-sim.authAt;
+ if(sim.disc)return;
+ pulsePath(P.A,t/1.2,PUR);
+ pulsePath(P.P,(t-0.8)/2.2,GOLD);pulsePath(P.P,(t-1.4)/2.2,GOLD);
+ if(sim.auth){
+  pulsePath(P.D,r/1.5,GOLD);
+  pulsePath(P.X,(r-1.5)/1.2,PUR);
+  pulsePath(P.B,(r-3.5)/1.0,PUR);
+  pulsePath(P.R,(r-4.5)/1.0,GOLD)}
+ if(sim.auth&&r>=1.5){ // etiqueta del ejecutor
+  var x=SX[IEJ],y=SY[IEJ]+16;ctx.font='11px "JetBrains Mono",ui-monospace,Menlo,monospace';
+  var w=ctx.measureText(sim.ev.ej).width+16;ctx.globalAlpha=0.95;ctx.fillStyle='rgba(20,16,31,.85)';rr(x-w/2,y,w,20,10);ctx.fill();
+  ctx.strokeStyle=PUR;ctx.lineWidth=1;ctx.stroke();ctx.fillStyle='#e9eaf0';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(sim.ev.ej,x,y+10)}
+ if(sim.auth&&r>=3.5){drawLaptop(r)}}
+function drawLaptop(r){
+ var bx=SX[INB],by=SY[INB],lx=Math.min(bx+80,W-70),ly=Math.max(by-60,70);
+ var a=Math.min(1,(r-3.5)*3,(END_AFTER+0.9-r)*3,1);if(sim.state==='fin')a=Math.max(0,sim.ended/1.2);
+ var col=mode==='bt'?'#80b8ff':'#aa8bfb';
+ var pts=mode==='bt'?[[bx,by],[lx,ly]]:[[bx,by],[bx+8,by-62],[lx-22,ly-58],[lx,ly]];
+ ctx.globalAlpha=a*0.9;ctx.strokeStyle=col;ctx.lineWidth=1.6;ctx.setLineDash(mode==='bt'?[4,4]:[1,5]);
+ ctx.beginPath();pts.forEach(function(p,z){z?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1])});ctx.stroke();ctx.setLineDash([]);
+ if(mode==='ts'){ctx.fillStyle=col;[1,2].forEach(function(z){ctx.beginPath();ctx.arc(pts[z][0],pts[z][1],4,0,TAU);ctx.fill()})}
+ // laptop
+ ctx.globalAlpha=a;ctx.strokeStyle=col;ctx.lineWidth=1.8;ctx.fillStyle='rgba(20,16,31,.9)';
+ rr(lx-14,ly-18,28,17,3);ctx.fill();ctx.stroke();
+ ctx.beginPath();ctx.moveTo(lx-19,ly+1);ctx.lineTo(lx+19,ly+1);ctx.lineTo(lx+15,ly-2);ctx.lineTo(lx-15,ly-2);ctx.closePath();ctx.stroke();
+ ctx.fillStyle=col;ctx.font='10.5px "JetBrains Mono",ui-monospace,Menlo,monospace';ctx.textAlign='center';ctx.textBaseline='top';
+ ctx.fillText(mode==='bt'?'Bluetooth · cercano':'Tailscale · remoto',lx,ly+8);
+ if(r>=3.5&&r<4.4)pulsePts(pts,(r-3.5)/0.9,col);
+ ctx.setLineDash([])}
+
+// ---- dibujo
+var last=0;
+function frame(ts){
+ var dt=Math.min((ts-last)/1000,0.1);last=ts;
+ clk+=dt;
+ if(!reduce){tAnim+=dt;if(hover<0&&sel<0&&!dragging&&focusLeft<=0)yaw+=dt*0.035}
+ simUpdate(dt);elUpdate(dt);
+ if(focusLeft>0&&focusK>=0){focusLeft-=dt;
+  var ty=Math.atan2(WX[focusK],-WZ[focusK]),dd=ty-yaw;dd=Math.atan2(Math.sin(dd),Math.cos(dd));
+  var kf=reduce?1:Math.min(1,dt*5);yaw+=dd*kf;pitch+=(0.3-pitch)*kf;if(Math.abs(dd)<0.01&&focusLeft>0.2)focusLeft=0.2}
+ cy=Math.cos(yaw);sy_=Math.sin(yaw);cp=Math.cos(pitch);sp_=Math.sin(pitch);
+ scale=Math.min(W,H)/1250*zoom*1.04;
+ ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);ctx.textAlign='left';
+ for(var kk=0;kk<NL;kk++){
+  var n=N[kk],x=0,y=0,z=0;
+  if(FIX[n.id]){x=FIX[n.id][0];y=FIX[n.id][1];z=FIX[n.id][2]}
+  else{planePos(n.capa,ANG0[kk]+tAnim*SPD[n.capa],tmp);x=tmp[0];y=tmp[1];z=tmp[2]}
+  WX[kk]=x;WZ[kk]=z;project(x,y,z,kk)}
+ var f=hover>=0?hover:sel;
+ nbr.fill(0);
+ if(f>=0){nbr[f]=1;var a=adj[f];for(kk=0;kk<a.length;kk++){nbr[EA[a[kk]]]=1;nbr[EB[a[kk]]]=1}}
+ // órbitas
+ ctx.lineWidth=1;ctx.setLineDash([]);
+ for(var c=2;c<=6;c++){
+  if(!RAD[c]||!layerOn[c])continue;
+  ctx.beginPath();
+  for(var s=0;s<ringPts.length;s++){planePos(c,ringPts[s],tmp);projScr(tmp[0],tmp[1],tmp[2]);if(s)ctx.lineTo(scr.x,scr.y);else ctx.moveTo(scr.x,scr.y)}
+  ctx.globalAlpha=1;ctx.strokeStyle='rgba(255,255,255,0.06)';ctx.stroke()}
+ // enlaces
+ for(var e=0;e<E.length;e++){
+  if(!edgeVisible(e))continue;
+  var A=EA[e],B=EB[e],t=E[e].tipo,hi=f>=0&&(A===f||B===f);
+  var al=0.22*depthA((PZ[A]+PZ[B])*0.5);
+  if(t==='autoriza'||t==='coordina'&&(A===IARG||B===IARG))al=Math.max(al,0.4);
+  if(f>=0)al=hi?0.9:0.025;
+  else if(match)al=(match[A]||match[B])?0.6:0.03;
+  if(dimEmp(A)||dimEmp(B))al*=0.25;
+  ctx.globalAlpha=al;ctx.strokeStyle=TIPO_COL[t];ctx.lineWidth=hi?1.6:1;
+  ctx.setLineDash(t==='puente'?[2,5]:[]);
+  ctx.beginPath();ctx.moveTo(SX[A],SY[A]);ctx.lineTo(SX[B],SY[B]);ctx.stroke()}
+ ctx.setLineDash([]);
+ // pulsos de enlaces puente (decorativos)
+ if(!reduce){
+  ctx.fillStyle=TIPO_COL.puente;
+  for(e=0;e<E.length;e++){
+   if(E[e].tipo!=='puente'||!edgeVisible(e))continue;
+   A=EA[e];B=EB[e];if(f>=0&&A!==f&&B!==f)continue;
+   var u=(tAnim*0.22+e*0.137)%1;
+   ctx.globalAlpha=(f>=0?0.95:0.5)*((dimEmp(A)||dimEmp(B))?0.25:1);
+   ctx.beginPath();ctx.arc(SX[A]+(SX[B]-SX[A])*u,SY[A]+(SY[B]-SY[A])*u,2,0,TAU);ctx.fill()}}
+ // electrones
+ if(layerOn[6]){
+  ctx.fillStyle='#fff';
+  EL.forEach(function(el_){var p=elPos(el_,el_.cur),px=p[0],py=p[1];
+   if(el_.hop>0){var q0=elPos(el_,el_.prev),h=el_.hop,eh=h*h*(3-2*h);
+    px=q0[0]+(p[0]-q0[0])*eh;py=q0[1]+(p[1]-q0[1])*eh-Math.sin(h*Math.PI)*22;
+    ctx.globalAlpha=0.25;ctx.strokeStyle='#cfd2dc';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(q0[0],q0[1]);ctx.lineTo(px,py);ctx.stroke()}
+   var dm=(f>=0&&!nbr[el_.cur]&&!nbr[el_.a])?0.1:1;
+   ctx.globalAlpha=0.9*dm*(dimEmp(el_.cur)?0.25:1);ctx.beginPath();ctx.arc(px,py,2.2,0,TAU);ctx.fill();
+   ctx.globalAlpha=0.18*dm;ctx.beginPath();ctx.arc(px,py,5.5,0,TAU);ctx.fill()})}
+ // pulsos de la simulación (bajo los nodos)
+ simDraw();
+ if(chat.thinking&&chat.path)pulsePath(chat.path,((clk-chat.t0)%1.4)/1.4,'#d9b963');
+ // nodos por profundidad
+ order.sort(function(p,q2){return PZ[q2]-PZ[p]});
+ var zs=Math.sqrt(zoom),simNode=-1,simGlow=0;
+ if(sim.state==='run'&&sim.paths&&!sim.disc){simNode=sim.pj;simGlow=sim.t<5?1:0.6}
+ var beat=0,ch_=chat.hlT>clk;
+ if(sim.state==='run'&&sim.t>=2&&!sim.auth)beat=reduce?1:0.5+0.5*Math.sin(clk*6.5);
+ else if(sim.state==='run'&&sim.auth&&sim.t-sim.authAt<1.5)beat=reduce?1:0.5+0.5*Math.sin(clk*6.5);
+ if(chat.thinking)beat=reduce?1:0.5+0.5*Math.sin(clk*6.5);
+ var labs=[];
+ for(var o=0;o<order.length;o++){
+  kk=order[o];n=N[kk];
+  if(!layerOn[n.capa])continue;
+  var al2=depthA(PZ[kk]);
+  if(f>=0)al2=nbr[kk]?1:0.14;
+  else if(match)al2=match[kk]?1:0.14;
+  if(dimEmp(kk))al2*=0.2;
+  var r=sizeOf(n)*SP[kk]*zs;
+  var col=n.id==='argos'?'#aa8bfb':CAPA_COL[n.capa];
+  if(kk===IARG){ // halo
+   var hr=r*(3.2+beat*1.3),gr=ctx.createRadialGradient(SX[kk],SY[kk],r*0.5,SX[kk],SY[kk],hr);
+   gr.addColorStop(0,'rgba(170,139,251,'+(0.55+beat*0.25)+')');gr.addColorStop(1,'rgba(170,139,251,0)');
+   ctx.globalAlpha=al2;ctx.fillStyle=gr;ctx.beginPath();ctx.arc(SX[kk],SY[kk],hr,0,TAU);ctx.fill();
+   if(beat>0){ctx.globalAlpha=al2*(1-beat)*0.8;ctx.strokeStyle='#aa8bfb';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(SX[kk],SY[kk],r*(1.6+beat*1.6),0,TAU);ctx.stroke()}}
+  ctx.globalAlpha=al2;
+  var rd=r*(kk===IARG?1+beat*0.18:1);
+  if(n.capa===6){ctx.globalAlpha=al2*0.22;ctx.fillStyle=col;ctx.beginPath();ctx.arc(SX[kk],SY[kk],rd*2.6,0,TAU);ctx.fill();ctx.globalAlpha=al2}
+  ctx.fillStyle=col;ctx.beginPath();ctx.arc(SX[kk],SY[kk],rd,0,TAU);ctx.fill();
+  if(n.id==='syborx'){ctx.strokeStyle='#e6c76a';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(SX[kk],SY[kk],r+3,0,TAU);ctx.stroke()}
+  else if(n.capa===0){ctx.strokeStyle=col;ctx.lineWidth=1;ctx.globalAlpha=al2*0.5;ctx.beginPath();ctx.arc(SX[kk],SY[kk],r+5,0,TAU);ctx.stroke();ctx.globalAlpha=al2}
+  if(kk===simNode){ctx.strokeStyle='#d9b963';ctx.lineWidth=2;ctx.globalAlpha=al2*(reduce?1:0.5+0.5*Math.sin(clk*7))*simGlow;ctx.beginPath();ctx.arc(SX[kk],SY[kk],r+6,0,TAU);ctx.stroke();ctx.globalAlpha=al2}
+  if(kk===sel||kk===hover){ctx.strokeStyle='#fff';ctx.lineWidth=1.2;ctx.beginPath();ctx.arc(SX[kk],SY[kk],r+4,0,TAU);ctx.stroke()}
+  var chh=ch_&&chat.hl[kk]===1;
+  if(chh){ctx.globalAlpha=1;ctx.strokeStyle='#d9b963';ctx.lineWidth=2;ctx.beginPath();ctx.arc(SX[kk],SY[kk],r+7,0,TAU);ctx.stroke();al2=1}
+  var hl=chh||(f>=0&&nbr[kk])||(match&&match[kk])||kk===simNode||kk===sel||kk===hover;
+  var showL=n.capa<=3||zoom>1.35||(n.capa===4&&PZ[kk]<80)||hl;
+  if(showL&&al2>0.3&&n.capa!==6){
+   var lab=n.nombre+(n.fuera?' · fuera de agentes':'');
+   var L={x:SX[kk],y:SY[kk],r:r,txt:lab,al:al2*(n.capa<=3?0.92:0.8),pri:hl?2:(n.capa<=1?1:0),id:n.id,font:(n.capa<=1?'600 13px':'11px')+' Inter,system-ui,sans-serif',col:'#e9eaf0',ali:'left'};
+   if(n.id==='argos'){L.ali='center';L.font='700 14px Montserrat,Inter,system-ui,sans-serif';L.col='#d9c9ff';L.y=SY[kk]+r*3.1+4;L.x=SX[kk]}
+   else if(n.id==='direccion'){L.ali='center';L.y=SY[kk]-r-12}
+   else if(n.id==='vector-inside'){L.ali='right';L.x=SX[kk]-r-8}
+   else{L.x=SX[kk]+r+8}
+   labs.push(L)}}
+ labs.sort(function(a,b){return b.pri-a.pri});
+ var rects=[],offs=[0,13,-13,26,-26];
+ ctx.textBaseline='middle';
+ labs.forEach(function(L){
+  ctx.font=L.font;var w=ctx.measureText(L.txt).width,x0=L.ali==='left'?L.x:L.ali==='right'?L.x-w:L.x-w/2,dy=0,al=L.al,ok=false,z;
+  for(z=0;z<offs.length;z++){var y0=L.y+offs[z]-7,hit=false;
+   for(var m=0;m<rects.length;m++){var R=rects[m];if(x0<R[2]&&x0+w>R[0]&&y0<R[3]&&y0+14>R[1]){hit=true;break}}
+   if(!hit){dy=offs[z];ok=true;break}
+   if(L.pri===2)break}
+  if(!ok&&L.pri<2)al*=0.25;
+  if(L.pri===2)dy=0;
+  rects.push([x0,L.y+dy-7,x0+w,L.y+dy+7]);
+  ctx.globalAlpha=al;ctx.fillStyle=L.col;ctx.textAlign=L.ali;ctx.fillText(L.txt,L.x,L.y+dy)});
+ ctx.globalAlpha=1;ctx.textAlign='left';
+ requestAnimationFrame(frame)}
+
+// ---- interacción
+var ptrs=new Map(),dragging=false,moved=false,sx0=0,sy0=0,pinchD=0,pinchZ=1,lastType='mouse';
+function rel(e){var r=cv.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]}
+function pick(px,py){
+ var best=-1,bd=1e9;
+ for(var kk=0;kk<NL;kk++){
+  if(!layerOn[N[kk].capa])continue;
+  var r=Math.max(sizeOf(N[kk])*SP[kk]*Math.sqrt(zoom),3)+(lastType==='touch'?12:6);
+  var dx=SX[kk]-px,dy=SY[kk]-py,d=dx*dx+dy*dy;
+  if(d<r*r&&(d<bd||(best>=0&&PZ[kk]<PZ[best]&&d<bd*1.5))){bd=d;best=kk}}
+ return best}
+function dist2(){var a=Array.from(ptrs.values());return Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)}
+cv.addEventListener('pointerdown',function(e){
+ lastType=e.pointerType;cv.setPointerCapture(e.pointerId);
+ ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(ptrs.size===1){dragging=true;moved=false;sx0=e.clientX;sy0=e.clientY;cv.classList.add('drag')}
+ else if(ptrs.size===2){pinchD=dist2();pinchZ=zoom;moved=true}});
+cv.addEventListener('pointermove',function(e){
+ var p=ptrs.get(e.pointerId);
+ if(!p){if(e.pointerType==='mouse'){var m=rel(e);hover=pick(m[0],m[1]);cv.classList.toggle('hov',hover>=0)}return}
+ var dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;
+ if(ptrs.size===2){if(pinchD>0)zoom=Math.max(0.5,Math.min(4,pinchZ*dist2()/pinchD));return}
+ if(!moved&&Math.hypot(e.clientX-sx0,e.clientY-sy0)>5)moved=true;
+ if(moved){focusLeft=0;yaw+=dx*0.006;pitch=Math.max(-1.45,Math.min(1.45,pitch+dy*0.006))}});
+function up(e){
+ var had=ptrs.delete(e.pointerId);if(!had)return;
+ cv.classList.remove('drag');
+ if(ptrs.size===0){dragging=false;
+  if(!moved&&e.type==='pointerup'){var m=rel(e),kk=pick(m[0],m[1]);
+   if(kk>=0){selectNode(kk);if(kk===IARG)openChat()}else if(sel>=0)closeSel();
+   if(e.pointerType==='touch')hover=-1}
+ }else if(ptrs.size===1){var r=Array.from(ptrs.values())[0];sx0=r.x;sy0=r.y}}
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+cv.addEventListener('pointerleave',function(e){if(e.pointerType==='mouse'&&!ptrs.size){hover=-1;cv.classList.remove('hov')}});
+cv.addEventListener('dblclick',resetView);
+cv.addEventListener('wheel',function(e){e.preventDefault();zoom=Math.max(0.5,Math.min(4,zoom*Math.exp(-e.deltaY*0.0015)))},{passive:false});
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

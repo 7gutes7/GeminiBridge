@@ -16,8 +16,17 @@ export function useRemoteApi() {
   const [screenSize, setScreenSize] = useState({ width: 1440, height: 900 });
   const [latestScreenshotUrl, setLatestScreenshotUrl] = useState(null);
   const [errorMsg, setErrorMsg] = useState(null);
+  const [geminiStatus, setGeminiStatus] = useState(null);
+  const [geminiChecking, setGeminiChecking] = useState(false);
+  const [autonomyMode, setAutonomyModeState] = useState('full');
+  const [limits, setLimits] = useState(null);
+  const [telemetryMessages, setTelemetryMessages] = useState([]);
+  const [telemetryLoading, setTelemetryLoading] = useState(false);
+  const [telemetryIndex, setTelemetryIndex] = useState(null);
+  const [telemetryIndexLoading, setTelemetryIndexLoading] = useState(false);
 
   const chatAbortRef = useRef(null);
+  const healthFailuresRef = useRef(0);
 
   const getHeaders = useCallback(() => {
     return {
@@ -77,6 +86,7 @@ export function useRemoteApi() {
 
       if (res.ok) {
         const data = await res.json();
+        healthFailuresRef.current = 0;
         setHealthData(data);
         setIsOnline(true);
         setIsAuthenticated(true);
@@ -84,20 +94,137 @@ export function useRemoteApi() {
         return true;
       }
 
-      setIsOnline(false);
       if (res.status === 401 || res.status === 429) {
+        healthFailuresRef.current = 0;
+        setIsOnline(false);
         setIsAuthenticated(false);
         if (res.status === 429) {
           const err = await res.json().catch(() => ({}));
           setErrorMsg(err.error || 'Demasiados intentos fallidos. Acceso bloqueado temporalmente.');
         }
+        return false;
+      }
+
+      healthFailuresRef.current += 1;
+      if (healthFailuresRef.current >= 2) {
+        setIsOnline(false);
       }
       return false;
     } catch {
-      setIsOnline(false);
+      healthFailuresRef.current += 1;
+      if (healthFailuresRef.current >= 2) {
+        setIsOnline(false);
+      }
       return false;
     }
   }, [apiFetch]);
+
+  // Modo de autonomía del agente (Libre / Estricto)
+  const fetchMode = useCallback(async () => {
+    try {
+      const res = await apiFetch('/api/agent/mode', {}, 15000);
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (data?.mode) setAutonomyModeState(data.mode);
+      if (data?.limits) setLimits(data.limits);
+      return data;
+    } catch {
+      return null;
+    }
+  }, [apiFetch]);
+
+  const setAutonomyMode = useCallback(
+    async (mode) => {
+      try {
+        const res = await apiFetch(
+          '/api/agent/mode',
+          { method: 'POST', headers: getHeaders(), body: JSON.stringify({ mode }) },
+          15000
+        );
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          pushToast({ type: 'error', text: data.error || 'No se pudo cambiar el modo.' });
+          return null;
+        }
+        if (data?.mode) setAutonomyModeState(data.mode);
+        if (data?.limits) setLimits(data.limits);
+        else await fetchMode();
+        return data;
+      } catch (err) {
+        pushToast({ type: 'error', text: `Error al cambiar modo: ${err.message}` });
+        return null;
+      }
+    },
+    [apiFetch, getHeaders, pushToast, fetchMode]
+  );
+
+  const fetchTelemetryIndex = useCallback(
+    async (refresh = false) => {
+      setTelemetryIndexLoading(true);
+      try {
+        const res = await apiFetch(
+          `/api/telemetry/index${refresh ? '?refresh=1' : ''}`,
+          {},
+          15000
+        );
+        if (res.status === 401) {
+          setIsAuthenticated(false);
+          return null;
+        }
+        if (!res.ok) return null;
+        const data = await res.json();
+        setTelemetryIndex(data);
+        return data;
+      } catch {
+        return null;
+      } finally {
+        setTelemetryIndexLoading(false);
+      }
+    },
+    [apiFetch]
+  );
+
+  useEffect(() => {
+    if (isAuthenticated && isOnline) {
+      fetchMode();
+      fetchTelemetryIndex(false);
+    }
+  }, [isAuthenticated, isOnline, fetchMode, fetchTelemetryIndex]);
+
+  // Verificar bajo demanda que Gemini responde en vivo (/api/gemini/ping)
+  const pingGemini = useCallback(async () => {
+    if (geminiChecking) return null;
+    setGeminiChecking(true);
+    try {
+      const res = await apiFetch('/api/gemini/ping', { method: 'POST', headers: getHeaders() }, 15000);
+      if (res.status === 401) {
+        setIsAuthenticated(false);
+        return null;
+      }
+      const data = await res.json().catch(() => ({}));
+      const nextStatus = { ...data, checkedAt: Date.now() };
+      setGeminiStatus(nextStatus);
+      if (data.ok) {
+        pushToast({
+          type: 'success',
+          text: `Gemini activo (${data.model} · ${data.latencyMs}ms)`
+        });
+      } else {
+        pushToast({
+          type: 'error',
+          text: data.error || 'Gemini no respondió correctamente.'
+        });
+      }
+      return nextStatus;
+    } catch (err) {
+      const nextStatus = { ok: false, error: err.message, checkedAt: Date.now() };
+      setGeminiStatus(nextStatus);
+      pushToast({ type: 'error', text: `Error al verificar Gemini: ${err.message}` });
+      return nextStatus;
+    } finally {
+      setGeminiChecking(false);
+    }
+  }, [apiFetch, geminiChecking, getHeaders, pushToast]);
 
   // Verificar sesión activa al montar
   useEffect(() => {
@@ -161,6 +288,8 @@ export function useRemoteApi() {
       setIsOnline(false);
       setHealthData(null);
       setMessages([]);
+      setTelemetryMessages([]);
+      setTelemetryIndex(null);
       setPendingConfirmation(null);
       setChatLoading(false);
       setErrorMsg(null);
@@ -587,6 +716,89 @@ export function useRemoteApi() {
     return executeAction('tomar_captura', {});
   };
 
+  // Telemetry: enviar consulta con contexto completo ORUS (y foco opcional desde Índice o Grafo)
+  const sendTelemetryMessage = useCallback(
+    async (userText, projectId = null, focusLabel = null) => {
+      if (!userText?.trim() || telemetryLoading) return null;
+      const now = Date.now();
+      const userMsg = {
+        id: `t-u-${now}`,
+        role: 'user',
+        text: userText.trim(),
+        timestamp: new Date()
+      };
+      setTelemetryMessages((prev) => [...prev, userMsg]);
+      setTelemetryLoading(true);
+
+      try {
+        const res = await apiFetch(
+          '/api/telemetry/chat',
+          {
+            method: 'POST',
+            headers: getHeaders(),
+            body: JSON.stringify({ message: userText.trim(), projectId, focusLabel })
+          },
+          60000
+        );
+        if (res.status === 401) {
+          setIsAuthenticated(false);
+          return null;
+        }
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.ok === false) {
+          throw new Error(data.error || `Error ${res.status} en Telemetry.`);
+        }
+        setTelemetryMessages((prev) => [
+          ...prev,
+          {
+            id: `t-a-${Date.now()}`,
+            role: 'assistant',
+            text: data.reply,
+            provider: data.provider || 'gemini',
+            model: data.model || null,
+            focusedProject: data.focusedProject || null,
+            timestamp: new Date()
+          }
+        ]);
+        return data;
+      } catch (err) {
+        pushToast({ type: 'error', text: err.message });
+        setTelemetryMessages((prev) => [
+          ...prev,
+          {
+            id: `t-e-${Date.now()}`,
+            role: 'assistant',
+            text: `❌ Error en Telemetry: ${err.message}`,
+            timestamp: new Date()
+          }
+        ]);
+        return null;
+      } finally {
+        setTelemetryLoading(false);
+      }
+    },
+    [apiFetch, getHeaders, pushToast, telemetryLoading]
+  );
+
+  // Telemetry: reiniciar historial
+  const clearTelemetryChat = useCallback(async () => {
+    try {
+      const res = await apiFetch(
+        '/api/telemetry/reset',
+        { method: 'POST', headers: getHeaders() },
+        15000
+      );
+      if (res.status === 401) {
+        setIsAuthenticated(false);
+        return;
+      }
+      setTelemetryMessages([]);
+      pushToast({ type: 'success', text: 'Historial de Telemetry reiniciado.' });
+    } catch (err) {
+      pushToast({ type: 'error', text: `Error al reiniciar Telemetry: ${err.message}` });
+    }
+  }, [apiFetch, getHeaders, pushToast]);
+
   return {
     isAuthenticated,
     isOnline,
@@ -600,15 +812,29 @@ export function useRemoteApi() {
     pendingConfirmation,
     screenSize,
     latestScreenshotUrl,
+    geminiStatus,
+    geminiChecking,
+    autonomyMode,
+    limits,
+    telemetryMessages,
+    telemetryLoading,
+    telemetryIndex,
+    telemetryIndexLoading,
+    fetchMode,
+    setAutonomyMode,
     loginWithPin,
     logout,
     checkHealth,
+    pingGemini,
     sendMessage,
     stopChat,
     stopAgent,
     executeAction,
     confirmAction,
     clearChat,
-    takeInstantScreenshot
+    takeInstantScreenshot,
+    fetchTelemetryIndex,
+    sendTelemetryMessage,
+    clearTelemetryChat
   };
 }

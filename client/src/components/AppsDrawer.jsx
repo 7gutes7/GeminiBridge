@@ -4,12 +4,10 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { LayoutGrid, Search, X, RefreshCw } from 'lucide-react';
 
 const CARD_COLORS = [
-  'bg-blue-500/20 text-cyan-300 border-cyan-500/25',
-  'bg-purple-500/20 text-purple-300 border-purple-500/25',
-  'bg-emerald-500/20 text-emerald-300 border-emerald-500/25',
-  'bg-amber-500/20 text-amber-300 border-amber-500/25',
-  'bg-rose-500/20 text-rose-300 border-rose-500/25',
-  'bg-sky-500/20 text-sky-300 border-sky-500/25'
+  'bg-[#80b8ff]/15 text-[#80b8ff] border-[#80b8ff]/25',
+  'bg-[#aa8bfb]/15 text-[#aa8bfb] border-[#aa8bfb]/25',
+  'bg-[#d9b963]/15 text-[#d9b963] border-[#d9b963]/25',
+  'bg-white/[0.06] text-neutral-200 border-white/10'
 ];
 
 function normalizeText(str) {
@@ -47,7 +45,7 @@ function AppCard({ app, onSelect, disabled }) {
       disabled={disabled}
       title={app.name}
       aria-label={`Abrir ${app.name}`}
-      className="h-14 w-full px-2.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.09] active:scale-[0.98] transition-colors duration-150 flex items-center gap-2.5 text-left border border-white/10 disabled:opacity-50 relative overflow-hidden"
+      className="h-14 w-full px-2.5 rounded-2xl bg-white/[0.06] hover:bg-white/[0.10] active:scale-[0.98] transition-colors duration-150 flex items-center gap-2.5 text-left border border-white/10 disabled:opacity-50 relative overflow-hidden"
     >
       <div className="relative shrink-0 w-8 h-8">
         {!iconFailed ? (
@@ -58,11 +56,11 @@ function AppCard({ app, onSelect, disabled }) {
             width={32}
             height={32}
             onError={() => setIconFailed(true)}
-            className="w-8 h-8 rounded-lg object-contain bg-white/[0.03]"
+            className="w-8 h-8 rounded-lg object-contain bg-white/[0.04]"
           />
         ) : (
           <div
-            className={`w-8 h-8 rounded-lg border flex items-center justify-center font-bold text-xs ${colorClass}`}
+            className={`w-8 h-8 rounded-lg border flex items-center justify-center font-semibold text-xs ${colorClass}`}
           >
             {(app.name || '?').charAt(0).toUpperCase()}
           </div>
@@ -70,12 +68,12 @@ function AppCard({ app, onSelect, disabled }) {
         {app.running && (
           <span
             aria-label="En ejecución"
-            className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#0e0e12]"
+            className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#0b0c10]"
           />
         )}
       </div>
 
-      <span className="text-[13px] font-medium leading-tight text-neutral-100 line-clamp-2 break-words min-w-0">
+      <span className="text-[13px] font-normal leading-tight text-neutral-100 line-clamp-2 break-words min-w-0">
         {app.name}
       </span>
     </button>
@@ -253,7 +251,7 @@ export function AppsDrawer({ isOpen, onClose, onSelectApp, disabled }) {
           paddingBottom: 'env(safe-area-inset-bottom)',
           contain: 'layout paint'
         }}
-        className={`absolute inset-x-0 bottom-0 w-screen max-w-full h-[85dvh] flex flex-col rounded-t-3xl bg-[#0e0e12] border-t border-white/10 overflow-hidden ${
+        className={`absolute inset-x-0 bottom-0 w-screen max-w-full h-[85dvh] flex flex-col rounded-t-2xl bg-[#0b0c10] border-t border-white/10 overflow-hidden ${
           animatingIn ? 'animate-slide-up' : ''
         }`}
       >
@@ -264,38 +262,38 @@ export function AppsDrawer({ isOpen, onClose, onSelectApp, disabled }) {
 
         {/* Header con título, contador y botones >= 44x44 px */}
         <div className="flex items-center justify-between gap-2 px-4 py-2 border-b border-white/10 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">
-            <div className="p-2 rounded-xl bg-indigo-500/15 border border-indigo-500/25 text-indigo-400 shrink-0">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <div className="p-2 rounded-2xl bg-[#aa8bfb]/15 border border-[#aa8bfb]/30 text-[#aa8bfb] shrink-0">
               <LayoutGrid className="w-4 h-4" />
             </div>
             <div className="min-w-0 flex-1">
-              <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+              <h2 className="font-display text-sm font-semibold text-white flex items-center gap-2">
                 <span>Aplicaciones</span>
-                <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-white/10 text-neutral-300 font-normal">
+                <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/10 text-[#80b8ff] font-normal">
                   {displayCount} {displayCount === 1 ? 'app' : 'apps'}
                 </span>
               </h2>
-              <p className="text-xs text-neutral-400 truncate">Toca para abrir en macOS</p>
+              <p className="text-xs font-normal text-neutral-400 truncate">Toca para abrir en macOS</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={fetchApps}
               disabled={loading}
               aria-label="Refrescar lista de aplicaciones"
               title="Refrescar lista"
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-neutral-300 hover:text-white hover:bg-white/10 active:scale-95 transition"
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-2xl text-neutral-300 hover:text-white hover:bg-white/10 active:scale-95 transition"
             >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-indigo-400' : ''}`} />
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-[#aa8bfb]' : ''}`} />
             </button>
             <button
               type="button"
               onClick={onClose}
               aria-label="Cerrar panel de aplicaciones"
               title="Cerrar"
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-neutral-300 hover:text-white hover:bg-white/10 active:scale-95 transition"
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-2xl text-neutral-300 hover:text-white hover:bg-white/10 active:scale-95 transition"
             >
               <X className="w-4 h-4" />
             </button>
@@ -303,7 +301,7 @@ export function AppsDrawer({ isOpen, onClose, onSelectApp, disabled }) {
         </div>
 
         {/* Barra de búsqueda (text-base = 16px para evitar zoom móvil) */}
-        <div className="p-3 border-b border-white/10 bg-[#0b0b0f] shrink-0">
+        <div className="p-4 border-b border-white/10 bg-[#0b0c10] shrink-0">
           <div className="relative flex items-center">
             <Search className="absolute left-3 w-4 h-4 text-neutral-400 pointer-events-none" />
             <input
@@ -313,7 +311,7 @@ export function AppsDrawer({ isOpen, onClose, onSelectApp, disabled }) {
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar aplicación (ej. Terminal, Safari)..."
               aria-label="Buscar aplicación"
-              className="w-full pl-9 pr-11 py-2.5 text-base rounded-xl bg-white/[0.06] border border-white/10 text-white placeholder-neutral-500 focus:outline-none focus:border-indigo-500/60 focus:ring-1 focus:ring-indigo-500/40 transition"
+              className="w-full pl-9 pr-11 py-2.5 text-base font-normal rounded-2xl bg-white/[0.06] border border-white/10 text-white placeholder-neutral-500 focus:outline-none focus:border-[#aa8bfb]/60 transition"
             />
             {searchQuery && (
               <button

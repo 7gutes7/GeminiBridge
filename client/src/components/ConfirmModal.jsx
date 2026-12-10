@@ -56,26 +56,26 @@ export function ConfirmModal({ pendingConfirmation, onConfirm, loading }) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-modal-title"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-xl animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4 bg-[#0b0c10]/85 backdrop-blur-[18px] animate-fadeIn"
     >
-      <div className="w-full max-w-md rounded-3xl glass-panel p-5 border border-amber-500/30 shadow-[0_20px_50px_rgba(0,0,0,0.8)] relative animate-slideUp">
+      <div className="w-full max-w-md rounded-2xl glass-panel p-6 border border-[#d9b963]/30 relative animate-slideUp">
         {/* Encabezado de alerta + contador */}
-        <div className="flex items-start justify-between gap-3 mb-4">
-          <div className="flex items-start gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center shrink-0">
-              <ShieldAlert className="w-5 h-5 text-amber-400" />
+        <div className="flex items-start justify-between gap-4 mb-4">
+          <div className="flex items-start gap-4 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-[#d9b963]/10 border border-[#d9b963]/30 flex items-center justify-center shrink-0">
+              <ShieldAlert className="w-5 h-5 text-[#d9b963]" />
             </div>
             <div className="min-w-0">
-              <h2 id="confirm-modal-title" className="text-sm font-bold text-white tracking-tight">
+              <h2 id="confirm-modal-title" className="font-display text-sm font-semibold text-white tracking-tight">
                 Confirmación de 2 Pasos
               </h2>
-              <p className="text-xs text-neutral-300 mt-0.5">
+              <p className="text-xs font-normal text-neutral-300 mt-1">
                 {summary || `¿Deseas autorizar la acción "${tool}" en tu Mac?`}
               </p>
             </div>
           </div>
 
-          <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-xs font-mono text-amber-300">
+          <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#d9b963]/15 border border-[#d9b963]/30 text-xs font-mono text-[#d9b963]">
             <Clock className="w-3.5 h-3.5" />
             <span>{secondsLeft}s</span>
           </span>
@@ -83,11 +83,11 @@ export function ConfirmModal({ pendingConfirmation, onConfirm, loading }) {
 
         {/* Motivo de política y aplicación destino */}
         {(reason || app) && (
-          <div className="mb-3 rounded-2xl bg-amber-500/10 border border-amber-500/20 px-3 py-2 text-xs text-amber-200 space-y-0.5">
+          <div className="mb-4 rounded-2xl bg-[#d9b963]/10 border border-[#d9b963]/20 px-4 py-2 text-xs font-normal text-neutral-200 space-y-1">
             {app && (
               <div>
                 <span className="font-semibold">Aplicación:</span>{' '}
-                <span className="font-mono">{app}</span>
+                <span className="font-mono text-[#80b8ff]">{app}</span>
               </div>
             )}
             {reason && (
@@ -99,8 +99,8 @@ export function ConfirmModal({ pendingConfirmation, onConfirm, loading }) {
         )}
 
         {/* Detalle del comando, texto o argumentos */}
-        <div className="mb-5 bg-black/60 rounded-2xl p-3.5 border border-white/5 font-mono text-xs text-amber-300/90 overflow-x-auto max-h-48">
-          <div className="flex items-center gap-1.5 text-xs text-neutral-400 mb-1.5 pb-1 border-b border-white/5">
+        <div className="mb-6 bg-white/[0.04] rounded-2xl p-4 border border-white/10 font-mono text-xs text-[#80b8ff] overflow-x-auto max-h-48">
+          <div className="flex items-center gap-2 text-xs text-neutral-400 mb-2 pb-1.5 border-b border-white/10">
             <Terminal className="w-3.5 h-3.5 text-neutral-400" />
             <span>Herramienta: {tool}</span>
           </div>
@@ -110,18 +110,18 @@ export function ConfirmModal({ pendingConfirmation, onConfirm, loading }) {
         </div>
 
         {/* Advertencia de seguridad */}
-        <p className="text-xs text-neutral-400 mb-5 leading-normal">
+        <p className="text-xs font-normal text-neutral-400 mb-6 leading-normal">
           ⚠️ Esta acción modifica el estado del sistema operativo o ejecuta comandos en tu Mac. Confirma solo si reconoces la instrucción.
         </p>
 
         {/* Botones de acción (48px) */}
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-2 gap-2">
           <button
             ref={cancelBtnRef}
             type="button"
             onClick={() => onConfirm(actionId, false)}
             disabled={loading}
-            className="w-full min-h-[48px] py-3 px-4 rounded-xl glass-pill text-neutral-300 hover:text-white font-medium text-xs flex items-center justify-center gap-1.5 active:scale-95"
+            className="w-full min-h-[48px] py-3 px-4 rounded-2xl glass-pill text-neutral-300 hover:text-white font-normal text-xs flex items-center justify-center gap-1.5 active:scale-95"
           >
             <X className="w-4 h-4 text-neutral-400" />
             <span>Cancelar</span>
@@ -131,7 +131,7 @@ export function ConfirmModal({ pendingConfirmation, onConfirm, loading }) {
             type="button"
             onClick={() => onConfirm(actionId, true)}
             disabled={loading}
-            className="w-full min-h-[48px] py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-semibold text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-600/25 active:scale-95 transition"
+            className="w-full min-h-[48px] py-3 px-4 rounded-2xl bg-[#aa8bfb] hover:bg-[#9b78f8] text-[#0b0c10] font-semibold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition"
           >
             <Check className="w-4 h-4" />
             <span>{loading ? 'Ejecutando...' : 'Ejecutar en Mac'}</span>

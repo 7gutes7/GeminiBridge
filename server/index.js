@@ -18,6 +18,9 @@ import * as yabaiBridge from './yabaiBridge.js';
 import * as geminiAgent from './geminiAgent.js';
 import * as orchestrator from './agent/orchestrator.js';
 import * as monitorLoop from './monitorLoop.js';
+import * as policy from './policy.js';
+import * as telemetryService from './telemetryService.js';
+import { getOrusGatewayConfig } from './orusGateway.js';
 import {
   isSensitiveAction,
   createPendingAction,
@@ -43,7 +46,7 @@ const UUID_V4_RE = /^(?:zoom_)?[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-
 // Cabeceras de seguridad en todas las respuestas
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Referrer-Policy', 'no-referrer');
   next();
 });
@@ -67,6 +70,9 @@ app.get('/api/health', async (req, res) => {
     macBridge.isCliclickAvailable(),
     yabaiBridge.isYabaiAvailable()
   ]);
+  const geminiConfig = geminiAgent.getGeminiConfig();
+  const orusGatewayConfig = getOrusGatewayConfig();
+  const telemetrySnapshot = telemetryService.getIndexSnapshot();
 
   res.json({
     status: 'online',
@@ -75,9 +81,101 @@ app.get('/api/health', async (req, res) => {
     cliclickAvailable,
     yabaiAvailable,
     monitorStatus: monitorLoop.getMonitorStatus().status,
+    geminiConfigured: geminiConfig.configured,
+    geminiModel: geminiConfig.model,
+    geminiThinkingLevel: geminiConfig.thinkingLevel,
+    orusGatewayConfigured: orusGatewayConfig.configured,
+    telemetryProvider: orusGatewayConfig.providerMode,
+    autonomyMode: policy.getAutonomyMode(),
+    telemetryProjectsCount: telemetrySnapshot.counts.total,
     platform: process.platform,
     timestamp: Date.now()
   });
+});
+
+/**
+ * POST /api/gemini/ping
+ * Verifica conectividad en vivo con la API de Gemini bajo demanda.
+ */
+app.post('/api/gemini/ping', async (req, res) => {
+  try {
+    const result = await geminiAgent.pingGemini();
+    res.json(result);
+  } catch (error) {
+    console.error('Error en /api/gemini/ping:', error);
+    res.status(500).json({
+      ok: false,
+      error: error?.message || 'Error al verificar Gemini.'
+    });
+  }
+});
+
+/**
+ * GET /api/agent/mode & POST /api/agent/mode
+ * Consulta o cambia el modo de autonomía del agente (full / strict).
+ */
+app.get('/api/agent/mode', (req, res) => {
+  const mode = policy.getAutonomyMode();
+  res.json({
+    mode,
+    limits: policy.getLimits(undefined, mode)
+  });
+});
+
+app.post('/api/agent/mode', (req, res) => {
+  const { mode } = req.body || {};
+  if (mode !== 'full' && mode !== 'strict') {
+    return res.status(400).json({ error: 'Modo inválido. Usa "full" o "strict".' });
+  }
+  if (orchestrator.isBusy()) {
+    return res.status(409).json({ error: 'No puedes cambiar el modo mientras el agente está ocupado.' });
+  }
+
+  const effectiveMode = policy.setAutonomyMode(mode);
+  res.json({
+    ok: true,
+    mode: effectiveMode,
+    limits: policy.getLimits(undefined, effectiveMode)
+  });
+});
+
+/**
+ * Endpoints de Telemetry (índice vivo de proyectos ORUS + chatbot contextual).
+ */
+app.get('/api/telemetry/index', (req, res) => {
+  try {
+    const refresh = req.query?.refresh === '1' || req.query?.refresh === 'true';
+    const snapshot = telemetryService.getIndexSnapshot({ refresh });
+    res.json(snapshot);
+  } catch (error) {
+    console.error('Error en /api/telemetry/index:', error);
+    res.status(500).json({ error: 'No se pudo cargar el índice de Telemetry.' });
+  }
+});
+
+app.post('/api/telemetry/chat', async (req, res) => {
+  const { message, projectId = null, focusLabel = null } = req.body || {};
+  if (!message || typeof message !== 'string' || !message.trim()) {
+    return res.status(400).json({ error: 'El campo "message" es obligatorio.' });
+  }
+
+  try {
+    const result = await telemetryService.chat(req.sessionId, message, { projectId, focusLabel });
+    if (!result.ok) {
+      return res.status(400).json(result);
+    }
+    res.json(result);
+  } catch (error) {
+    console.error('Error en /api/telemetry/chat:', error);
+    res.status(500).json({
+      ok: false,
+      error: error?.message || 'Error interno en Telemetry.'
+    });
+  }
+});
+
+app.post('/api/telemetry/reset', (req, res) => {
+  res.json(telemetryService.resetSession(req.sessionId));
 });
 
 /**

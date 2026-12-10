@@ -176,6 +176,10 @@ export const functionDeclarations = [
         presionar_enter: {
           type: Type.BOOLEAN,
           description: 'Si es true, presiona la tecla Enter después de escribir el texto.'
+        },
+        restaurar_portapapeles: {
+          type: Type.BOOLEAN,
+          description: 'Si es true (por defecto) restaura el portapapeles previo tras pegar; false lo deja con el texto escrito.'
         }
       },
       required: ['texto']
@@ -224,9 +228,103 @@ export const functionDeclarations = [
         },
         tipo: {
           type: Type.STRING,
-          description: 'Tipo de clic: "left" (por defecto), "double" o "right".'
+          description: 'Tipo de clic: "left" (por defecto), "double", "triple" o "right".'
         }
       }
+    }
+  },
+  {
+    name: 'leer_portapapeles',
+    description: 'Lee el texto del portapapeles de la Mac (máx. max_chars). Si parece contener datos sensibles (contraseñas, tarjetas, frases semilla) devuelve "[contenido sensible oculto]".',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        max_chars: { type: Type.NUMBER, description: 'Máximo de caracteres a devolver (por defecto 4000).' }
+      }
+    }
+  },
+  {
+    name: 'escribir_portapapeles',
+    description: 'Copia un texto al portapapeles de la Mac (sin pegarlo).',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        texto: { type: Type.STRING, description: 'Texto a copiar al portapapeles.' }
+      },
+      required: ['texto']
+    }
+  },
+  {
+    name: 'mover_cursor',
+    description: 'Mueve el cursor del mouse sin hacer clic (útil para hover/tooltips). Coordenadas normalizadas de 0 a 1000.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        xNorm: { type: Type.NUMBER, description: 'X normalizada de 0 (izquierda) a 1000 (derecha).' },
+        yNorm: { type: Type.NUMBER, description: 'Y normalizada de 0 (arriba) a 1000 (abajo).' }
+      },
+      required: ['xNorm', 'yNorm']
+    }
+  },
+  {
+    name: 'arrastrar_cursor',
+    description: 'Arrastra con el mouse desde (x1,y1) hasta (x2,y2), coordenadas normalizadas de 0 a 1000 (mover ventanas, seleccionar texto, sliders).',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        x1: { type: Type.NUMBER, description: 'X inicial normalizada (0-1000).' },
+        y1: { type: Type.NUMBER, description: 'Y inicial normalizada (0-1000).' },
+        x2: { type: Type.NUMBER, description: 'X final normalizada (0-1000).' },
+        y2: { type: Type.NUMBER, description: 'Y final normalizada (0-1000).' },
+        duracionMs: { type: Type.NUMBER, description: 'Duración aproximada del arrastre en milisegundos (opcional).' }
+      },
+      required: ['x1', 'y1', 'x2', 'y2']
+    }
+  },
+  {
+    name: 'consultar_todas_ventanas',
+    description: 'Lista en texto las ventanas de TODOS los Spaces/escritorios (con space y display si Yabai está activo; si no, apps visibles con sus ventanas). Úsala para encontrar ventanas fuera del espacio actual y luego enfocar_ventana_yabai.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {}
+    }
+  },
+  {
+    name: 'enviar_prompt_claude',
+    description: 'Envía un prompt al chat de Claude (app Claude Desktop o pestaña claude.ai en Chrome/Safari), verifica el foco en el campo de entrada, espera a que la respuesta se estabilice y toma captura final.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        prompt: { type: Type.STRING, description: 'Texto o instrucción para Claude.' },
+        esperar_segundos: { type: Type.NUMBER, description: 'Segundos máximos de espera por estabilidad (por defecto 60).' },
+        destino: { type: Type.STRING, description: 'Dónde está Claude: "desktop", "navegador" o "auto" (por defecto; Desktop si está abierto, si no el navegador).' }
+      },
+      required: ['prompt']
+    }
+  },
+  {
+    name: 'leer_respuesta_claude',
+    description: 'Lee los últimos 2000 caracteres del chat de Claude (Desktop o claude.ai en navegador) usando el árbol AX.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        destino: { type: Type.STRING, description: '"desktop", "navegador" o "auto" (por defecto).' }
+      }
+    }
+  },
+  {
+    name: 'puente_prompt',
+    description: 'Puente entre Claude, Antigravity y el portapapeles: toma texto del origen y lo envía al destino. Con literal=true lo envía tal cual (anteponiendo texto_extra); con literal=false solo devuelve el texto para que lo adaptes y lo envíes tú. No envía texto sensible.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        origen: { type: Type.STRING, description: 'De dónde tomar el texto: "claude", "antigravity", "portapapeles" o "seleccion" (copia la selección de la app frontal con Cmd+C).' },
+        destino: { type: Type.STRING, description: 'A dónde enviarlo: "claude", "antigravity" o "portapapeles".' },
+        literal: { type: Type.BOOLEAN, description: 'Si es true (por defecto) envía el texto tal cual; si es false solo lo devuelve sin enviar.' },
+        texto_extra: { type: Type.STRING, description: 'Instrucción opcional que se antepone al texto (ej. "Revisa esta respuesta:").' },
+        esperar_segundos: { type: Type.NUMBER, description: 'Segundos máximos de espera por la respuesta del destino.' }
+      },
+      required: ['origen', 'destino']
     }
   },
   {
@@ -332,10 +430,79 @@ Tus directrices principales:
 5. NUNCA inventes resultados de herramientas. Si una herramienta falla, explica el error exacto.
 6. Las acciones 'ejecutar_comando_shell', 'cerrar_app' y 'bloquear_mac' requieren confirmación de dos pasos del usuario.`;
 
+const DEFAULT_GEMINI_FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash'];
+
 /**
- * Reintento automático ante errores 503 (UNAVAILABLE) de Gemini.
+ * Devuelve la lista ordenada de modelos de respaldo ante error 429 (sin duplicados ni el modelo primario).
  */
-export async function generateContentWithRetry(ai, params, maxRetries = 2, delayMs = 2000) {
+export function getFallbackModels(primaryModel, env = process.env) {
+  const raw =
+    typeof env?.GEMINI_FALLBACK_MODEL === 'string' && env.GEMINI_FALLBACK_MODEL.trim()
+      ? env.GEMINI_FALLBACK_MODEL.split(',')
+      : DEFAULT_GEMINI_FALLBACK_MODELS;
+
+  const seen = new Set();
+  const list = [];
+  for (const item of raw) {
+    const candidate = String(item || '').trim();
+    if (!candidate || candidate === primaryModel || seen.has(candidate)) continue;
+    seen.add(candidate);
+    list.push(candidate);
+  }
+  return list;
+}
+
+export function isQuotaOrRateLimitError(error) {
+  if (error?.status === 429 || error?.statusCode === 429 || error?.code === 429) {
+    return true;
+  }
+  const msg = typeof error?.message === 'string' ? error.message : '';
+  return (
+    msg.includes('429') ||
+    msg.includes('RESOURCE_EXHAUSTED') ||
+    msg.includes('Quota exceeded')
+  );
+}
+
+function isModelUnavailableError(error) {
+  if (error?.status === 404 || error?.statusCode === 404 || error?.code === 404) {
+    return true;
+  }
+  const msg = typeof error?.message === 'string' ? error.message : '';
+  return msg.includes('404') || msg.includes('NOT_FOUND');
+}
+
+function isInvalidArgumentError(error) {
+  if (error?.status === 400 || error?.statusCode === 400 || error?.code === 400) {
+    return true;
+  }
+  const msg = typeof error?.message === 'string' ? error.message : '';
+  return msg.includes('400') || msg.includes('INVALID_ARGUMENT');
+}
+
+export function sanitizeParamsForModel(params, modelName, stripThinking = false) {
+  const next = { ...params, model: modelName };
+  if (
+    (stripThinking || /^gemini-[12]\./.test(modelName)) &&
+    next.config &&
+    'thinkingConfig' in next.config
+  ) {
+    const { thinkingConfig: _omitted, ...restConfig } = next.config;
+    next.config = restConfig;
+  }
+  return next;
+}
+
+/**
+ * Reintento automático ante errores 503 (UNAVAILABLE) y respaldo automático ante 429 (cuota) de Gemini.
+ */
+export async function generateContentWithRetry(
+  ai,
+  params,
+  maxRetries = 2,
+  delayMs = 2000,
+  { fallbackModels } = {}
+) {
   let attempt = 0;
   while (true) {
     try {
@@ -352,9 +519,54 @@ export async function generateContentWithRetry(ai, params, maxRetries = 2, delay
            error.message.includes('unavailable')));
 
       if (is503 && attempt <= maxRetries) {
-        console.warn(`[GeminiAgent] Error 503 (UNAVAILABLE). Reintento ${attempt}/${maxRetries} en ${delayMs}ms...`);
-        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        const waitMs = delayMs * attempt;
+        console.warn(`[GeminiAgent] Error 503 (UNAVAILABLE). Reintento ${attempt}/${maxRetries} en ${waitMs}ms...`);
+        await new Promise((resolve) => setTimeout(resolve, waitMs));
         continue;
+      }
+
+      if (isQuotaOrRateLimitError(error)) {
+        const candidates = Array.isArray(fallbackModels)
+          ? fallbackModels.filter((m) => m && m !== params?.model)
+          : getFallbackModels(params?.model);
+
+        let lastErr = error;
+        for (const fbModel of candidates) {
+          console.warn(
+            `[GeminiAgent] Error 429 (cuota) en "${params?.model}". Probando respaldo "${fbModel}"...`
+          );
+          try {
+            const res = await ai.models.generateContent(sanitizeParamsForModel(params, fbModel));
+            if (res && typeof res === 'object') {
+              res._usedModel = fbModel;
+            }
+            return res;
+          } catch (fbError) {
+            if (isInvalidArgumentError(fbError) && params?.config?.thinkingConfig) {
+              try {
+                const retryRes = await ai.models.generateContent(
+                  sanitizeParamsForModel(params, fbModel, true)
+                );
+                if (retryRes && typeof retryRes === 'object') {
+                  retryRes._usedModel = fbModel;
+                }
+                return retryRes;
+              } catch (retryErr) {
+                lastErr = retryErr;
+                if (isQuotaOrRateLimitError(retryErr) || isModelUnavailableError(retryErr)) {
+                  continue;
+                }
+                throw retryErr;
+              }
+            }
+            lastErr = fbError;
+            if (isQuotaOrRateLimitError(fbError) || isModelUnavailableError(fbError)) {
+              continue;
+            }
+            throw fbError;
+          }
+        }
+        throw lastErr;
       }
 
       throw error;
@@ -407,7 +619,7 @@ export async function executeToolCall(toolName, args = {}) {
     case 'bloquear_mac':
       return await macBridge.bloquearMac();
     case 'escribir_texto':
-      return await macBridge.escribirTexto(args.texto, args.presionar_enter);
+      return await macBridge.escribirTexto(args.texto, args.presionar_enter, args.restaurar_portapapeles);
     case 'atajo_teclado':
       return await macBridge.atajoTeclado(args.tecla, args.modificadores || []);
     case 'clic_en_coordenadas':
@@ -422,10 +634,109 @@ export async function executeToolCall(toolName, args = {}) {
       return await macBridge.enviarPromptAntigravity(args.prompt, args.esperar_segundos);
     case 'leer_respuesta_antigravity':
       return await macBridge.leerRespuestaAntigravity();
+    case 'consultar_todas_ventanas': {
+      const res = await yabaiBridge.queryAllWindows();
+      return {
+        ok: res.ok,
+        output: yabaiBridge.formatWindowsSummary(res),
+        windows: res.windows,
+        source: res.source
+      };
+    }
+    case 'leer_portapapeles':
+      return await macBridge.leerPortapapeles(args.max_chars);
+    case 'escribir_portapapeles':
+      return await macBridge.escribirPortapapeles(args.texto);
+    case 'mover_cursor':
+      return await macBridge.moverCursor(args.xNorm, args.yNorm);
+    case 'arrastrar_cursor':
+      return await macBridge.arrastrarCursor(args.x1, args.y1, args.x2, args.y2, args.duracionMs);
+    case 'enviar_prompt_claude':
+      return await macBridge.enviarPromptClaude(args.prompt, {
+        ...(args.esperar_segundos ? { esperarSegundos: args.esperar_segundos } : {}),
+        ...(args.destino ? { destino: args.destino } : {})
+      });
+    case 'leer_respuesta_claude':
+      return await macBridge.leerRespuestaClaude(args.destino ? { destino: args.destino } : {});
+    case 'puente_prompt':
+      return await macBridge.puentePrompt({
+        origen: args.origen,
+        destino: args.destino,
+        literal: args.literal,
+        textoExtra: args.texto_extra,
+        esperarSegundos: args.esperar_segundos
+      });
     case 'ejecutar_comando_shell':
       return await macBridge.ejecutarComandoProyecto(args.comando, args.subcarpeta);
     default:
       return { ok: false, output: `Herramienta desconocida: ${toolName}` };
+  }
+}
+
+const DEFAULT_GEMINI_MODEL = 'gemini-4-neon';
+const DEFAULT_GEMINI_THINKING_LEVEL = 'MEDIUM';
+const VALID_THINKING_LEVELS = new Set(['MINIMAL', 'LOW', 'MEDIUM', 'HIGH', 'XHIGH']);
+const PLACEHOLDER_API_KEY = 'tu_clave_de_google_ai_studio';
+
+export function normalizeThinkingLevel(value) {
+  if (typeof value !== 'string') return DEFAULT_GEMINI_THINKING_LEVEL;
+  const upper = value.trim().toUpperCase();
+  return VALID_THINKING_LEVELS.has(upper) ? upper : DEFAULT_GEMINI_THINKING_LEVEL;
+}
+
+/**
+ * Devuelve el estado de configuración actual de Gemini sin exponer secretos.
+ */
+export function getGeminiConfig(env = process.env) {
+  const apiKey = typeof env?.GEMINI_API_KEY === 'string' ? env.GEMINI_API_KEY.trim() : '';
+  const model =
+    typeof env?.GEMINI_MODEL === 'string' && env.GEMINI_MODEL.trim()
+      ? env.GEMINI_MODEL.trim()
+      : DEFAULT_GEMINI_MODEL;
+  const thinkingLevel = normalizeThinkingLevel(env?.GEMINI_THINKING_LEVEL);
+
+  return {
+    configured: Boolean(apiKey && apiKey !== PLACEHOLDER_API_KEY),
+    model,
+    thinkingLevel
+  };
+}
+
+/**
+ * Verifica conectividad en vivo con la API de Gemini bajo demanda (sin generar tokens).
+ */
+export async function pingGemini(env = process.env) {
+  const { configured, model, thinkingLevel } = getGeminiConfig(env);
+  if (!configured) {
+    return {
+      ok: false,
+      configured: false,
+      model,
+      thinkingLevel,
+      error: 'GEMINI_API_KEY no está configurada en .env.'
+    };
+  }
+
+  const startedAt = Date.now();
+  try {
+    const ai = new GoogleGenAI({ apiKey: env.GEMINI_API_KEY.trim() });
+    await ai.models.get({ model });
+    return {
+      ok: true,
+      configured: true,
+      model,
+      thinkingLevel,
+      latencyMs: Date.now() - startedAt
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      configured: true,
+      model,
+      thinkingLevel,
+      latencyMs: Date.now() - startedAt,
+      error: error?.message || 'No se pudo conectar con la API de Gemini.'
+    };
   }
 }
 
@@ -434,13 +745,12 @@ export async function executeToolCall(toolName, args = {}) {
  * Resume el estado visual en máximo 3 líneas y descarta la imagen al finalizar.
  */
 export async function analyzeScreenStateless(promptText, base64Image, windowsText = '') {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || apiKey === 'tu_clave_de_google_ai_studio') {
+  const { configured, model: modelName, thinkingLevel } = getGeminiConfig();
+  if (!configured) {
     return { ok: false, summary: 'GEMINI_API_KEY no configurada.' };
   }
 
-  const modelName = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
-  const ai = new GoogleGenAI({ apiKey });
+  const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY.trim() });
 
   const instruction = [
     'Analiza esta captura de pantalla de macOS sin historial previo.',
@@ -464,7 +774,10 @@ export async function analyzeScreenStateless(promptText, base64Image, windowsTex
           }
         ]
       }
-    ]
+    ],
+    config: {
+      thinkingConfig: { thinkingLevel }
+    }
   });
 
   const rawText = (response.text || '(Sin cambios relevantes)').trim();

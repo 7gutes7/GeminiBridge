@@ -46,7 +46,7 @@ export function KillSwitch({ visible, onStop }) {
       onPointerUp={handlePointerUp}
       onPointerLeave={clearTimer}
       onPointerCancel={clearTimer}
-      className={`fixed right-4 z-40 min-w-[44px] min-h-[44px] px-3.5 py-2.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold tracking-wide flex items-center gap-1.5 shadow-xl shadow-rose-900/50 border border-rose-400/40 active:scale-95 transition ${
+      className={`fixed right-4 z-40 min-w-[44px] min-h-[44px] px-4 py-2.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold tracking-wide flex items-center gap-1.5 border border-rose-400/40 active:scale-95 transition ${
         holding ? 'ring-4 ring-rose-400/50 scale-95' : ''
       }`}
       style={{ bottom: 'calc(5.5rem + env(safe-area-inset-bottom))' }}

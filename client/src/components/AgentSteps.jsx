@@ -14,13 +14,13 @@ import {
 } from 'lucide-react';
 
 const STEP_META = {
-  thinking: { icon: Brain, color: 'text-purple-400' },
-  action: { icon: Play, color: 'text-blue-400' },
-  policy: { icon: Shield, color: 'text-cyan-400' },
-  confirm: { icon: ShieldAlert, color: 'text-amber-400' },
+  thinking: { icon: Brain, color: 'text-[#aa8bfb]' },
+  action: { icon: Play, color: 'text-[#80b8ff]' },
+  policy: { icon: Shield, color: 'text-[#80b8ff]' },
+  confirm: { icon: ShieldAlert, color: 'text-[#d9b963]' },
   result: { icon: CheckCircle2, color: 'text-emerald-400' },
-  verify: { icon: CheckCircle2, color: 'text-indigo-400' },
-  screenshot: { icon: Camera, color: 'text-sky-400' },
+  verify: { icon: CheckCircle2, color: 'text-[#80b8ff]' },
+  screenshot: { icon: Camera, color: 'text-[#80b8ff]' },
   stopped: { icon: Square, color: 'text-rose-400' },
   error: { icon: AlertCircle, color: 'text-rose-400' }
 };
@@ -48,9 +48,9 @@ export function AgentSteps({ steps = [], isRunning = false }) {
         className="min-h-[44px] flex items-center gap-1.5 text-xs font-mono text-neutral-300 hover:text-white transition"
       >
         {expanded ? (
-          <ChevronDown className="w-3.5 h-3.5 text-purple-300" />
+          <ChevronDown className="w-3.5 h-3.5 text-[#80b8ff]" />
         ) : (
-          <ChevronRight className="w-3.5 h-3.5 text-purple-300" />
+          <ChevronRight className="w-3.5 h-3.5 text-[#80b8ff]" />
         )}
         <span>
           {isRunning
@@ -60,22 +60,22 @@ export function AgentSteps({ steps = [], isRunning = false }) {
       </button>
 
       {expanded && (
-        <div className="mt-1.5 space-y-1.5">
+        <div className="mt-2 space-y-2">
           {steps.map((step, idx) => {
             const meta = STEP_META[step.type] || STEP_META.thinking;
             const Icon =
               step.type === 'result' && step.ok === false ? AlertCircle : meta.icon;
             const iconColor =
               step.type === 'result' && step.ok === false
-                ? 'text-amber-400'
+                ? 'text-[#d9b963]'
                 : step.type === 'verify' && step.cumplido === false
-                  ? 'text-amber-400'
+                  ? 'text-[#d9b963]'
                   : meta.color;
 
             return (
               <div
                 key={idx}
-                className="flex flex-col gap-1.5 p-2 rounded-xl bg-black/40 border border-white/5 text-xs"
+                className="flex flex-col gap-2 p-2.5 rounded-2xl bg-white/[0.04] border border-white/10 text-xs font-normal"
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <Icon className={`w-3.5 h-3.5 shrink-0 ${iconColor}`} />
@@ -86,7 +86,7 @@ export function AgentSteps({ steps = [], isRunning = false }) {
                     src={step.image}
                     alt="Miniatura del paso"
                     loading="lazy"
-                    className="w-full max-h-24 object-contain bg-black rounded-lg border border-white/10"
+                    className="w-full max-h-24 object-contain bg-[#0b0c10] rounded-xl border border-white/10"
                   />
                 )}
               </div>

@@ -135,7 +135,7 @@ export function getElementById(id) {
 /**
  * Captura el árbol de accesibilidad resumido de la aplicación al frente.
  */
-export async function snapshot() {
+export async function snapshot({ maxElements = MAX_ELEMENTS } = {}) {
   const { stdout } = await execFileAsync(
     '/usr/bin/osascript',
     ['-l', 'JavaScript', axdumpPath],
@@ -144,7 +144,7 @@ export async function snapshot() {
 
   const raw = JSON.parse(stdout.trim() || '{}');
   const screenSize = await obtenerDimensionesPantalla();
-  const normalizedWithPaths = normalizeAndPrioritize(raw.elements || [], screenSize, MAX_ELEMENTS);
+  const normalizedWithPaths = normalizeAndPrioritize(raw.elements || [], screenSize, maxElements);
 
   const nextMap = new Map();
   const elements = normalizedWithPaths.map(({ _path, ...el }) => {

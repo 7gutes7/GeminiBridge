@@ -18,7 +18,8 @@ export function ChatFeed({
   loading,
   screenSize,
   onTapClick,
-  onRefreshScreenshot
+  onRefreshScreenshot,
+  onSelectPrompt
 }) {
   const containerRef = useRef(null);
   const bottomRef = useRef(null);
@@ -59,26 +60,31 @@ export function ChatFeed({
   if (messages.length === 0) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-6 text-center select-none overflow-y-auto">
-        <div className="w-14 h-14 rounded-3xl glass-panel flex items-center justify-center mb-4 shadow-xl border border-white/10">
-          <Sparkles className="w-7 h-7 text-purple-400" />
+        <div className="w-16 h-16 rounded-2xl glass-panel flex items-center justify-center mb-6 border border-[#d9b963]/30">
+          <Sparkles className="w-7 h-7 text-[#aa8bfb]" />
         </div>
-        <h2 className="text-base font-semibold text-white mb-1">
+        <h2 className="font-display text-lg font-semibold text-white mb-2">
           Control Remoto con Gemini
         </h2>
-        <p className="text-xs text-neutral-400 max-w-xs leading-relaxed mb-6">
+        <p className="text-xs font-normal text-neutral-400 max-w-xs leading-relaxed mb-8">
           Envía comandos en lenguaje natural para controlar tu Mac desde cualquier lugar con Tailscale.
         </p>
 
-        <div className="grid grid-cols-1 gap-2 w-full max-w-xs text-left">
-          <div className="glass-card p-3 rounded-xl text-xs text-neutral-300">
-            💬 &quot;Enfoca Antigravity y dile: Crea un componente navbar&quot;
-          </div>
-          <div className="glass-card p-3 rounded-xl text-xs text-neutral-300">
-            📸 &quot;Toma una captura de pantalla y dime qué tengo abierto&quot;
-          </div>
-          <div className="glass-card p-3 rounded-xl text-xs text-neutral-300">
-            ⌨️ &quot;Guarda los cambios con Cmd+S y abre Safari&quot;
-          </div>
+        <div className="grid grid-cols-1 gap-6 w-full max-w-xs text-left">
+          {[
+            { icon: '💬', text: 'Enfoca Antigravity y dile: Crea un componente navbar' },
+            { icon: '📸', text: 'Toma una captura de pantalla y dime qué tengo abierto' },
+            { icon: '⌨️', text: 'Guarda los cambios con Cmd+S y abre Safari' }
+          ].map((item) => (
+            <button
+              key={item.text}
+              type="button"
+              onClick={() => onSelectPrompt?.(item.text)}
+              className="glass-card p-4 rounded-2xl text-xs font-normal text-neutral-200 text-left hover:bg-white/10 active:scale-[0.98] transition min-h-[44px]"
+            >
+              {item.icon} &quot;{item.text}&quot;
+            </button>
+          ))}
         </div>
       </div>
     );
@@ -89,7 +95,7 @@ export function ChatFeed({
       <div
         ref={containerRef}
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto px-4 py-4 space-y-4"
+        className="flex-1 overflow-y-auto p-4 space-y-6"
       >
         {messages.map((msg) => (
           <MessageBubble
@@ -102,9 +108,9 @@ export function ChatFeed({
         ))}
 
         {loading && (
-          <div className="flex items-center gap-2.5 text-xs text-neutral-400 animate-pulse py-2">
-            <div className="w-6 h-6 rounded-xl glass-panel flex items-center justify-center">
-              <Bot className="w-3.5 h-3.5 text-purple-400 animate-spin" />
+          <div className="flex items-center gap-2 text-xs font-normal text-neutral-400 animate-pulse py-2">
+            <div className="w-6 h-6 rounded-2xl glass-panel flex items-center justify-center">
+              <Bot className="w-3.5 h-3.5 text-[#aa8bfb] animate-spin" />
             </div>
             <span>Gemini ejecutando acciones en tu Mac...</span>
           </div>
@@ -118,7 +124,7 @@ export function ChatFeed({
           type="button"
           onClick={scrollToBottom}
           aria-label="Ir a nuevos mensajes"
-          className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 min-h-[44px] px-4 py-2 rounded-full bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-lg shadow-blue-600/30 flex items-center gap-1.5 active:scale-95 transition"
+          className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 min-h-[44px] px-4 py-2 rounded-full bg-[#aa8bfb] hover:bg-[#9b78f8] text-[#0b0c10] text-xs font-semibold flex items-center gap-1.5 active:scale-95 transition"
         >
           <span>Nuevos mensajes</span>
           <ArrowDown className="w-3.5 h-3.5" />
@@ -136,7 +142,7 @@ function MessageBubble({ msg, screenSize, onTapClick, onRefreshScreenshot }) {
   if (isSystem) {
     return (
       <div className="flex justify-center my-2">
-        <div className="glass-panel text-neutral-300 text-xs px-3 py-2 rounded-xl max-w-sm w-full flex flex-col gap-1.5 border border-white/5">
+        <div className="glass-panel text-neutral-300 text-xs font-normal px-4 py-3 rounded-2xl max-w-sm w-full flex flex-col gap-2">
           <span>{msg.text}</span>
           {msg.image && (
             <ScreenViewer
@@ -153,26 +159,26 @@ function MessageBubble({ msg, screenSize, onTapClick, onRefreshScreenshot }) {
   }
 
   return (
-    <div className={`flex flex-col ${isUser ? 'items-end' : 'items-start'} space-y-1`}>
+    <div className={`flex flex-col ${isUser ? 'items-end' : 'items-start'} space-y-2`}>
       <div className="flex items-center gap-1.5 text-xs text-neutral-400 px-1 font-mono">
         {isUser ? (
           <>
             <span>Tú</span>
-            <User className="w-3.5 h-3.5 text-blue-400" />
+            <User className="w-3.5 h-3.5 text-[#d9b963]" />
           </>
         ) : (
           <>
-            <Bot className="w-3.5 h-3.5 text-purple-400" />
+            <Bot className="w-3.5 h-3.5 text-[#aa8bfb]" />
             <span>Gemini AI</span>
           </>
         )}
       </div>
 
       <div
-        className={`max-w-[88%] rounded-2xl p-3.5 text-[13px] leading-relaxed ${
+        className={`max-w-[88%] rounded-2xl p-4 text-[13px] font-normal leading-relaxed ${
           isUser
-            ? 'bg-blue-600/90 text-white rounded-tr-sm shadow-lg shadow-blue-600/20'
-            : 'glass-panel text-neutral-100 rounded-tl-sm border border-white/10'
+            ? 'bg-[#aa8bfb]/15 border border-[#aa8bfb]/40 text-neutral-100 rounded-tr-sm'
+            : 'glass-panel text-neutral-100 rounded-tl-sm'
         }`}
       >
         <p className="whitespace-pre-wrap break-words">{msg.text}</p>
@@ -195,11 +201,11 @@ function MessageBubble({ msg, screenSize, onTapClick, onRefreshScreenshot }) {
 
         {/* Tool Execution Pills colapsables */}
         {msg.toolLogs && msg.toolLogs.length > 0 && (
-          <div className="mt-2.5 pt-2 border-t border-white/10">
+          <div className="mt-3 pt-2 border-t border-white/10">
             <button
               type="button"
               onClick={() => setToolsOpen(!toolsOpen)}
-              className="min-h-[44px] flex items-center gap-1 text-xs font-mono text-purple-300 hover:text-purple-200 transition"
+              className="min-h-[44px] flex items-center gap-1.5 text-xs font-mono text-[#80b8ff] hover:text-white transition"
             >
               {toolsOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
               <span>
@@ -209,23 +215,23 @@ function MessageBubble({ msg, screenSize, onTapClick, onRefreshScreenshot }) {
             </button>
 
             {toolsOpen && (
-              <div className="mt-2 space-y-1.5 animate-fadeIn">
+              <div className="mt-2 space-y-2 animate-fadeIn">
                 {msg.toolLogs.map((tool, idx) => (
                   <div
                     key={idx}
-                    className="p-2.5 rounded-xl bg-black/40 border border-white/5 font-mono text-xs"
+                    className="p-3 rounded-2xl bg-white/[0.04] border border-white/10 font-mono text-xs"
                   >
-                    <div className="flex items-center gap-1.5 font-semibold text-neutral-200">
+                    <div className="flex items-center gap-2 font-semibold text-neutral-200">
                       {tool.status === 'success' ? (
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                       ) : (
-                        <AlertCircle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <AlertCircle className="w-3.5 h-3.5 text-[#d9b963] shrink-0" />
                       )}
                       <span>{tool.tool}</span>
                     </div>
 
                     {tool.args && Object.keys(tool.args).length > 0 && (
-                      <div className="mt-1 text-neutral-400 text-xs truncate">
+                      <div className="mt-1 text-[#80b8ff] text-xs truncate">
                         args: {JSON.stringify(tool.args)}
                       </div>
                     )}

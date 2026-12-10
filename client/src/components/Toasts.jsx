@@ -74,7 +74,7 @@ export function ToastsProvider({ children }) {
               ? 'bg-rose-950/95 border-rose-500/40 text-rose-100'
               : toast.type === 'success'
                 ? 'bg-emerald-950/95 border-emerald-500/40 text-emerald-100'
-                : 'bg-neutral-900/95 border-white/15 text-neutral-100';
+                : 'bg-[#0b0c10]/95 backdrop-blur-[18px] border-white/10 text-neutral-100';
 
           const Icon =
             toast.type === 'error'
@@ -88,12 +88,12 @@ export function ToastsProvider({ children }) {
               ? 'text-rose-400'
               : toast.type === 'success'
                 ? 'text-emerald-400'
-                : 'text-blue-400';
+                : 'text-[#80b8ff]';
 
           return (
             <div
               key={toast.id}
-              className={`pointer-events-auto w-full max-w-md rounded-2xl border px-3.5 py-2 shadow-xl flex items-center gap-2.5 text-xs ${styles}`}
+              className={`pointer-events-auto w-full max-w-md rounded-2xl border px-4 py-2 flex items-center gap-2.5 text-xs font-normal ${styles}`}
             >
               <Icon className={`w-4 h-4 shrink-0 ${iconColor}`} />
               <span className="flex-1 leading-snug break-words">{toast.text}</span>

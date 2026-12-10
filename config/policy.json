@@ -1,4 +1,6 @@
 {
+  "autonomyMode": "full",
+  "verifyMode": "auto",
   "allowedBundleIds": [
     "com.apple.finder",
     "com.google.antigravity-ide",
@@ -6,7 +8,8 @@
     "com.apple.Safari",
     "com.apple.TextEdit",
     "com.apple.Notes",
-    "com.apple.Terminal"
+    "com.apple.Terminal",
+    "com.anthropic.claudefordesktop"
   ],
   "confirmBundleIds": [
     "com.apple.Terminal",
@@ -35,7 +38,13 @@
     "binance",
     "bitso",
     "mercadopago",
-    "stripe.com/dashboard"
+    "stripe.com/dashboard",
+    "bbva",
+    "santander",
+    "banorte",
+    "banamex",
+    "coinbase",
+    "metamask"
   ],
   "confirmTools": [
     "ejecutar_comando_shell",
@@ -43,14 +52,30 @@
     "bloquear_mac"
   ],
   "confirmKeyCombos": [
-    ["command", "q"],
-    ["command", "delete"],
-    ["command", "option", "escape"]
+    [
+      "command",
+      "q"
+    ],
+    [
+      "command",
+      "delete"
+    ],
+    [
+      "command",
+      "option",
+      "escape"
+    ]
   ],
   "limits": {
     "maxActions": 15,
     "maxSeconds": 180,
     "maxScreenshots": 4,
+    "maxRetriesPerStep": 2
+  },
+  "limitsFull": {
+    "maxActions": 35,
+    "maxSeconds": 300,
+    "maxScreenshots": 10,
     "maxRetriesPerStep": 2
   }
 }

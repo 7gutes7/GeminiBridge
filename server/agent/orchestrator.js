@@ -14,9 +14,12 @@ import { createPendingAction } from '../pendingActions.js';
 import {
   functionDeclarations,
   executeToolCall,
-  generateContentWithRetry
+  generateContentWithRetry,
+  getGeminiConfig
 } from '../geminiAgent.js';
+import { CLAUDE_BUNDLE_ID, ANTIGRAVITY_BUNDLE_ID } from '../bridgeUtils.js';
 import { AGENT_SYSTEM_INSTRUCTION, buildVerificationPrompt } from './prompts.js';
+import { planBatch, shouldVerify } from './batching.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -35,8 +38,23 @@ const UI_CHANGING_TOOLS = new Set([
   'enfocar_ventana_yabai',
   'cerrar_app',
   'desplazar',
-  'enviar_prompt_antigravity'
+  'enviar_prompt_antigravity',
+  'arrastrar_cursor',
+  'enviar_prompt_claude',
+  'puente_prompt'
 ]);
+
+// Herramientas compuestas: ya esperan internamente, sin sleep extra antes del snapshot final.
+const COMPOSITE_TOOLS = new Set(['enviar_prompt_claude', 'enviar_prompt_antigravity', 'puente_prompt']);
+const MICRO_WAIT_MS = 80;
+const FINAL_WAIT_MS = 350;
+const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function getVerifyMode() {
+  const env = (process.env.MAC_REMOTE_AI_VERIFY || '').trim().toLowerCase();
+  const v = env || String(policy.loadPolicy()?.verifyMode || 'auto').toLowerCase();
+  return ['always', 'never', 'auto'].includes(v) ? v : 'auto';
+}
 
 const sessions = new Map();
 const stoppedSessions = new Set();
@@ -135,7 +153,17 @@ function extractContext(snapshot, toolName, args) {
     }
   }
 
-  return { frontBundleId, focusedRole, url };
+  let targetBundleId;
+  if (toolName === 'enviar_prompt_claude') {
+    targetBundleId = CLAUDE_BUNDLE_ID;
+  } else if (toolName === 'puente_prompt') {
+    if (args?.destino === 'claude') targetBundleId = CLAUDE_BUNDLE_ID;
+    else if (args?.destino === 'antigravity') targetBundleId = ANTIGRAVITY_BUNDLE_ID;
+  }
+
+  return targetBundleId
+    ? { frontBundleId, focusedRole, url, targetBundleId }
+    : { frontBundleId, focusedRole, url };
 }
 
 function diffSnapshots(prevSnap, nextSnap) {
@@ -164,6 +192,7 @@ async function verifyGoalCompletion(ai, modelName, userMessage, lastSnapshot, fi
         }
       ],
       config: {
+        thinkingConfig: { thinkingLevel: 'LOW' },
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
@@ -192,13 +221,14 @@ async function verifyGoalCompletion(ai, modelName, userMessage, lastSnapshot, fi
 async function runOrchestratorLoop({
   ai,
   modelName,
+  thinkingLevel,
   session,
   sessionId,
   userMessage,
   emit,
   initialActions = 0
 }) {
-  const limits = policy.getLimits();
+  const limits = policy.getLimits(); // modo efectivo calculado al iniciar cada run
   const startedAt = Date.now();
 
   const toolLogs = [];
@@ -211,6 +241,9 @@ async function runOrchestratorLoop({
   let actionsExecuted = initialActions;
   let screenshotsTaken = 0;
   let verificationRan = false;
+  const verifyMode = getVerifyMode();
+  let lastResultOk = true;
+  let hadAxDiff = false;
   let stepCount = 0;
   const maxSteps = limits.maxActions + 4;
 
@@ -275,7 +308,8 @@ async function runOrchestratorLoop({
       contents: requestContents,
       config: {
         systemInstruction: AGENT_SYSTEM_INSTRUCTION,
-        tools: [{ functionDeclarations }]
+        tools: [{ functionDeclarations }],
+        ...(thinkingLevel ? { thinkingConfig: { thinkingLevel } } : {})
       }
     });
 
@@ -287,7 +321,16 @@ async function runOrchestratorLoop({
       const proposedReply = (response.text || '(Acción completada)').trim();
       session.history.push({ role: 'model', parts: modelParts });
 
-      if (!verificationRan && actionsExecuted > 0 && actionsExecuted < limits.maxActions) {
+      if (
+        !verificationRan &&
+        shouldVerify({
+          mode: verifyMode,
+          actionsExecuted,
+          maxActions: limits.maxActions,
+          lastResultOk,
+          hadAxDiff
+        })
+      ) {
         verificationRan = true;
         const verification = await verifyGoalCompletion(
           ai,
@@ -326,6 +369,22 @@ async function runOrchestratorLoop({
 
     const functionResponseParts = [];
     const nextStepVisionParts = [];
+    const batchPlan = planBatch(functionCalls, UI_CHANGING_TOOLS);
+    let pendingUiPart = null; // última respuesta UI ok sin snapshot todavía
+
+    const takeSnapshotDiff = async (lastToolName) => {
+      if (!COMPOSITE_TOOLS.has(lastToolName)) await sleepMs(FINAL_WAIT_MS);
+      try {
+        const prevSnap = session.lastSnapshot;
+        const nextSnap = await perception.snapshot();
+        session.lastSnapshot = nextSnap;
+        const diff = diffSnapshots(prevSnap, nextSnap);
+        hadAxDiff = diff.changedElements.length > 0;
+        return diff;
+      } catch {
+        return null; // Continuar sin diff AX si System Events no respondió
+      }
+    };
 
     for (let i = 0; i < functionCalls.length; i++) {
       if (shouldStop(sessionId)) {
@@ -472,6 +531,15 @@ async function runOrchestratorLoop({
         continue;
       }
 
+      if (batchPlan[i]?.refreshBefore && (toolName === 'ax_pulsar' || toolName === 'ax_escribir')) {
+        try {
+          session.lastSnapshot = await perception.snapshot();
+          pendingUiPart = null;
+        } catch {
+          // seguir con los ids existentes
+        }
+      }
+
       actionsExecuted++;
       safeEmit(emit, {
         type: 'action',
@@ -564,20 +632,21 @@ async function runOrchestratorLoop({
         text: logOutput
       });
 
+      lastResultOk = Boolean(result.ok);
+
       let snapshotDiff = null;
+      let isPendingUi = false;
       if (result.ok && UI_CHANGING_TOOLS.has(toolName)) {
-        await new Promise((r) => setTimeout(r, 400));
-        try {
-          const prevSnap = session.lastSnapshot;
-          const nextSnap = await perception.snapshot();
-          session.lastSnapshot = nextSnap;
-          snapshotDiff = diffSnapshots(prevSnap, nextSnap);
-        } catch {
-          // Continuar sin diff AX si System Events no respondió
+        if (batchPlan[i]?.snapshotAfter) {
+          snapshotDiff = await takeSnapshotDiff(toolName);
+          pendingUiPart = null;
+        } else {
+          if (!COMPOSITE_TOOLS.has(toolName)) await sleepMs(MICRO_WAIT_MS);
+          isPendingUi = true;
         }
       }
 
-      functionResponseParts.push({
+      const responsePart = {
         functionResponse: {
           name: toolName,
           response: {
@@ -590,7 +659,17 @@ async function runOrchestratorLoop({
             ...(snapshotDiff ? { axDiff: snapshotDiff } : {})
           }
         }
-      });
+      };
+      functionResponseParts.push(responsePart);
+      if (isPendingUi) pendingUiPart = { part: responsePart, tool: toolName };
+    }
+
+    // Si la última UI del lote no llegó a ejecutarse con snapshot (denegada, límite, confirmación),
+    // tomar el snapshot pendiente y adjuntarlo a la última respuesta UI.
+    if (pendingUiPart) {
+      const diff = await takeSnapshotDiff(pendingUiPart.tool);
+      if (diff) pendingUiPart.part.functionResponse.response.axDiff = diff;
+      pendingUiPart = null;
     }
 
     if (pendingConfirmation) {
@@ -644,8 +723,8 @@ export async function run(sessionId, userMessage, emit = () => {}) {
   stoppedSessions.delete(sessionId);
 
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey || apiKey === 'tu_clave_de_google_ai_studio') {
+    const { configured, model: modelName, thinkingLevel } = getGeminiConfig();
+    if (!configured) {
       const msg = '⚠️ GEMINI_API_KEY no está configurada en el archivo .env del servidor.';
       safeEmit(emit, { type: 'final', text: msg, toolLogs: [] });
       return { reply: msg, toolLogs: [] };
@@ -678,6 +757,12 @@ export async function run(sessionId, userMessage, emit = () => {}) {
       session.history.push({ role: 'user', parts: abortParts });
     }
 
+    safeEmit(emit, {
+      type: 'thinking',
+      step: 0,
+      text: `Conectando con Gemini (${modelName}) y leyendo contexto AX…`
+    });
+
     // Paso 0: snapshot AX automático adjunto como texto JSON (sin captura de imagen)
     let initialSnapText = '';
     try {
@@ -693,12 +778,12 @@ export async function run(sessionId, userMessage, emit = () => {}) {
       parts: [{ text: `${userMessage}${initialSnapText}` }]
     });
 
-    const modelName = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
-    const ai = new GoogleGenAI({ apiKey });
+    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY.trim() });
 
     return await runOrchestratorLoop({
       ai,
       modelName,
+      thinkingLevel,
       session,
       sessionId,
       userMessage,
@@ -706,6 +791,7 @@ export async function run(sessionId, userMessage, emit = () => {}) {
     });
   } catch (err) {
     safeEmit(emit, { type: 'error', text: err.message });
+    err._sseEmitted = true;
     throw err;
   } finally {
     session.busy = false;
@@ -778,13 +864,13 @@ export async function resumeAfterConfirmation(sessionId, actionId, approved, emi
 
     session.history.push({ role: 'user', parts: combinedParts });
 
-    const apiKey = process.env.GEMINI_API_KEY;
-    const modelName = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
-    const ai = new GoogleGenAI({ apiKey });
+    const { model: modelName, thinkingLevel } = getGeminiConfig();
+    const ai = new GoogleGenAI({ apiKey: (process.env.GEMINI_API_KEY || '').trim() });
 
     const loopResult = await runOrchestratorLoop({
       ai,
       modelName,
+      thinkingLevel,
       session,
       sessionId,
       userMessage: state.userMessage || '',
